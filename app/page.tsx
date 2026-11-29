@@ -2,22 +2,97 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabase";
 
+const ALLOWED_ADMIN_EMAIL = "lerwastore.official@gmail.com";
+
 export default function AdminDashboard() {
+  const [session, setSession] = useState<any>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<"orders" | "vendors" | "products">("orders");
   const [vendors, setVendors] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    fetchAllData();
+    checkUserSession();
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, currentSession) => {
+      if (currentSession?.user?.email?.toLowerCase() === ALLOWED_ADMIN_EMAIL) {
+        setSession(currentSession);
+        fetchAllData();
+      } else {
+        setSession(null);
+      }
+      setAuthLoading(false);
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
   }, []);
+
+  async function checkUserSession() {
+    setAuthLoading(true);
+    const { data } = await supabase.auth.getSession();
+    const currentSession = data?.session;
+
+    if (currentSession?.user?.email?.toLowerCase() === ALLOWED_ADMIN_EMAIL) {
+      setSession(currentSession);
+      await fetchAllData();
+    } else {
+      if (currentSession) {
+        await supabase.auth.signOut();
+      }
+      setSession(null);
+    }
+    setAuthLoading(false);
+  }
+
+  async function handleAdminLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setLoginError("");
+    setLoggingIn(true);
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail !== ALLOWED_ADMIN_EMAIL) {
+      setLoginError("Anadhikrit Email! Sirf Lerwa Store Admin hi login kar sakte hain.");
+      setLoggingIn(false);
+      return;
+    }
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    });
+
+    if (error) {
+      setLoginError("Email ya Password galat hai. Kripya dobara jaanchein.");
+    } else if (data?.session?.user?.email?.toLowerCase() === ALLOWED_ADMIN_EMAIL) {
+      setSession(data.session);
+      await fetchAllData();
+    }
+    setLoggingIn(false);
+  }
+
+  async function handleLogout() {
+    await supabase.auth.signOut();
+    setSession(null);
+    setVendors([]);
+    setProducts([]);
+    setOrders([]);
+  }
 
   async function fetchAllData() {
     setLoading(true);
     const [vRes, pRes, oRes] = await Promise.all([
-      supabase.from("vendors").select("*").order("created_at", { ascending: false }),
+      supabase.from("vendors").select("*").order("id", { ascending: false }),
       supabase.from("products").select("*, vendors(shop_name)").order("created_at", { ascending: false }),
-      supabase.from("orders").select("*, products(name), vendors(shop_name)").order("created_at", { ascending: false }),
+      supabase.from("orders").select("*, products(name, price), vendors(shop_name)").order("created_at", { ascending: false }),
     ]);
 
     if (vRes.data) setVendors(vRes.data);
@@ -27,142 +102,356 @@ export default function AdminDashboard() {
   }
 
   async function updateOrderStatus(orderId: string, newStatus: string) {
-    const { error } = await supabase
-      .from("orders")
-      .update({ status: newStatus })
-      .eq("id", orderId);
-
-    if (error) {
-      alert("अपडेट एरर: " + error.message);
-    } else {
-      fetchAllData();
-    }
+    const { error } = await supabase.from("orders").update({ status: newStatus }).eq("id", orderId);
+    if (!error) fetchAllData();
+    else alert("Order status update nahi ho saka: " + error.message);
   }
 
-  const totalRevenue = orders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+  async function toggleProductStock(productId: string, currentStock: boolean) {
+    const { error } = await supabase.from("products").update({ in_stock: !currentStock }).eq("id", productId);
+    if (!error) fetchAllData();
+    else alert("Stock update nahi ho saka: " + error.message);
+  }
+
+  async function deleteRecord(table: "vendors" | "products" | "orders", id: string) {
+    if (!confirm("Kya aap pakka is record ko hamesha ke liye delete karna chahte hain?")) return;
+    const { error } = await supabase.from(table).delete().eq("id", id);
+    if (!error) fetchAllData();
+    else alert("Delete nahi ho saka (pehle isse jude orders/products hatayein): " + error.message);
+  }
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#0B192C] flex items-center justify-center text-[#D4AF37] font-semibold text-lg">
+        Lerwa Store Admin Suraksha Jaanch...
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-[#071120] via-[#0B192C] to-[#13294B] flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border-2 border-[#D4AF37] overflow-hidden">
+          <div className="bg-[#0B192C] p-6 text-center border-b border-[#D4AF37]/40">
+            <div className="inline-block px-3 py-1 rounded-full bg-[#D4AF37]/20 text-[#D4AF37] text-xs font-bold tracking-wider uppercase mb-2">
+              Admin Control Room
+            </div>
+            <h1 className="text-2xl font-extrabold text-white tracking-wide">
+              LERWA <span className="text-[#D4AF37]">STORE</span>
+            </h1>
+            <p className="text-slate-300 text-xs mt-1">Keval Adhikrit Admin Login ke liye Surakshit</p>
+          </div>
+
+          <form onSubmit={handleAdminLogin} className="p-6 space-y-4">
+            {loginError && (
+              <div className="bg-red-50 border border-red-300 text-red-700 text-sm p-3 rounded-lg font-medium">
+                {loginError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-[#0B192C] uppercase mb-1">Admin Email ID</label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="lerwastore.official@gmail.com"
+                className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B192C] focus:ring-2 focus:ring-[#D4AF37]/40"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#0B192C] uppercase mb-1">Password</label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Apna admin password dalein"
+                className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B192C] focus:ring-2 focus:ring-[#D4AF37]/40"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loggingIn}
+              className="w-full py-3 rounded-lg bg-[#0B192C] hover:bg-[#13294B] text-[#D4AF37] font-bold tracking-wide border border-[#D4AF37] transition cursor-pointer disabled:opacity-60"
+            >
+              {loggingIn ? "Login ho raha hai..." : "Surakshit Login Karein"}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const totalRevenue = orders
+    .filter((o) => o.status !== "Cancelled")
+    .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
 
   return (
-    <div className="min-h-screen bg-slate-100 p-4 md:p-8 font-sans">
-      <div className="max-w-6xl mx-auto">
-        {/* एडमिन हेडर */}
-        <div className="bg-slate-900 text-white p-6 rounded-2xl shadow-md flex flex-col sm:flex-row justify-between items-center gap-4 mb-6">
+    <div className="min-h-screen bg-slate-100 text-slate-900">
+      {/* Top Navbar */}
+      <header className="bg-[#0B192C] text-white border-b-2 border-[#D4AF37] sticky top-0 z-20 shadow-md">
+        <div className="max-w-7xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold">LERWA STORE — एडमिन कंट्रोल पैनल</h1>
-            <p className="text-slate-300 text-sm">सभी दुकानें, लाइव कपड़े और ग्राहक ऑर्डर का पूरा हिसाब</p>
+            <h1 className="text-xl font-extrabold tracking-wide">
+              LERWA <span className="text-[#D4AF37]">STORE</span>{" "}
+              <span className="text-xs font-normal bg-[#D4AF37]/20 text-[#D4AF37] px-2 py-0.5 rounded ml-1">
+                ADMIN
+              </span>
+            </h1>
+            <p className="text-xs text-slate-300">{session.user.email}</p>
           </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={fetchAllData}
+              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white border border-white/20 cursor-pointer"
+            >
+              {loading ? "Refreshing..." : "Refresh Data"}
+            </button>
+            <button
+              onClick={handleLogout}
+              className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-xs font-bold text-white cursor-pointer"
+            >
+              Logout
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+        {/* Summary Cards */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-[#0B192C]">
+            <p className="text-xs font-semibold text-slate-500 uppercase">Kul Vendors</p>
+            <p className="text-2xl font-extrabold text-[#0B192C] mt-1">{vendors.length}</p>
+          </div>
+          <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-[#D4AF37]">
+            <p className="text-xs font-semibold text-slate-500 uppercase">Kul Products</p>
+            <p className="text-2xl font-extrabold text-[#0B192C] mt-1">{products.length}</p>
+          </div>
+          <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-emerald-600">
+            <p className="text-xs font-semibold text-slate-500 uppercase">Kul Orders</p>
+            <p className="text-2xl font-extrabold text-[#0B192C] mt-1">{orders.length}</p>
+          </div>
+          <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-amber-500">
+            <p className="text-xs font-semibold text-slate-500 uppercase">Kul Bikri (Sales)</p>
+            <p className="text-2xl font-extrabold text-emerald-700 mt-1">₹{totalRevenue.toLocaleString("en-IN")}</p>
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="flex gap-2 border-b border-slate-300 pb-2">
           <button
-            onClick={fetchAllData}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold transition"
+            onClick={() => setActiveTab("orders")}
+            className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition ${
+              activeTab === "orders"
+                ? "bg-[#0B192C] text-[#D4AF37] border border-[#D4AF37]"
+                : "bg-white text-slate-700 hover:bg-slate-200"
+            }`}
           >
-            डेटा रीफ्रेश करें
+            Orders ({orders.length})
+          </button>
+          <button
+            onClick={() => setActiveTab("vendors")}
+            className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition ${
+              activeTab === "vendors"
+                ? "bg-[#0B192C] text-[#D4AF37] border border-[#D4AF37]"
+                : "bg-white text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            Vendors ({vendors.length})
+          </button>
+          <button
+            onClick={() => setActiveTab("products")}
+            className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition ${
+              activeTab === "products"
+                ? "bg-[#0B192C] text-[#D4AF37] border border-[#D4AF37]"
+                : "bg-white text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            Products ({products.length})
           </button>
         </div>
 
-        {/* कुल आँकड़े (Summary Cards) */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-          <div className="bg-white p-4 rounded-2xl shadow-sm border">
-            <p className="text-xs text-gray-500 font-semibold">कुल दुकानें (Vendors)</p>
-            <p className="text-2xl font-extrabold text-slate-900 mt-1">{vendors.length}</p>
-          </div>
-          <div className="bg-white p-4 rounded-2xl shadow-sm border">
-            <p className="text-xs text-gray-500 font-semibold">कुल लाइव कपड़े</p>
-            <p className="text-2xl font-extrabold text-indigo-700 mt-1">{products.length}</p>
-          </div>
-          <div className="bg-white p-4 rounded-2xl shadow-sm border">
-            <p className="text-xs text-gray-500 font-semibold">कुल ऑर्डर</p>
-            <p className="text-2xl font-extrabold text-rose-700 mt-1">{orders.length}</p>
-          </div>
-          <div className="bg-white p-4 rounded-2xl shadow-sm border">
-            <p className="text-xs text-gray-500 font-semibold">कुल बिक्री (Revenue)</p>
-            <p className="text-2xl font-extrabold text-green-700 mt-1">₹{totalRevenue}</p>
-          </div>
-        </div>
-
-        {loading ? (
-          <p className="text-center text-gray-500 py-8">डेटा लोड हो रहा है...</p>
-        ) : (
-          <div className="space-y-6">
-            {/* सभी ऑर्डर्स की सूची */}
-            <div className="bg-white p-6 rounded-2xl shadow-sm border">
-              <h2 className="text-lg font-bold text-gray-900 mb-4">सभी ग्राहक ऑर्डर ({orders.length})</h2>
-              {orders.length === 0 ? (
-                <p className="text-gray-500 text-sm">अभी कोई ऑर्डर नहीं आया है।</p>
-              ) : (
-                <div className="space-y-3">
-                  {orders.map((o) => (
-                    <div
-                      key={o.id}
-                      className="border p-4 rounded-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-slate-50"
-                    >
-                      <div>
-                        <p className="font-bold text-gray-900">
-                          {o.products?.name} (Qty: {o.quantity}) —{" "}
-                          <span className="text-green-700">₹{o.total_amount}</span>
-                        </p>
-                        <p className="text-sm text-gray-700">
-                          ग्राहक: <strong>{o.customer_name}</strong> ({o.customer_phone})
-                        </p>
-                        <p className="text-xs text-gray-600">
-                          पता: {o.customer_address} - {o.pincode} | दुकान:{" "}
-                          <strong>{o.vendors?.shop_name}</strong>
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-gray-500">स्टेटस:</span>
-                        <select
-                          value={o.status}
-                          onChange={(e) => updateOrderStatus(o.id, e.target.value)}
-                          className="border rounded-lg px-3 py-1.5 text-sm font-semibold bg-white text-gray-900"
-                        >
-                          <option value="pending">Pending (नया ऑर्डर)</option>
-                          <option value="packed">Packed (पैक हो गया)</option>
-                          <option value="delivered">Delivered (डिलीवर हो गया)</option>
-                          <option value="cancelled">Cancelled (रद्द)</option>
-                        </select>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* विक्रेता और कपड़े */}
-            <div className="grid md:grid-cols-2 gap-6">
-              <div className="bg-white p-6 rounded-2xl shadow-sm border">
-                <h2 className="text-lg font-bold text-gray-900 mb-3">जुड़ी हुई दुकानें ({vendors.length})</h2>
-                <div className="space-y-2">
-                  {vendors.map((v) => (
-                    <div key={v.id} className="border p-3 rounded-xl text-sm">
-                      <p className="font-bold text-gray-900">{v.shop_name}</p>
-                      <p className="text-gray-600 text-xs">
-                        मालिक: {v.owner_name} • फ़ोन: {v.phone} • पता: {v.address}
-                      </p>
-                    </div>
-                  ))}
-                </div>
+        {/* ORDERS TAB */}
+        {activeTab === "orders" && (
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="p-4 bg-[#0B192C] text-white font-bold text-sm">Live Customer Orders</div>
+            {orders.length === 0 ? (
+              <div className="p-8 text-center text-slate-500 text-sm">
+                Abhi tak koi order nahi aaya hai. Naya order aate hi yahan dikhega.
               </div>
-
-              <div className="bg-white p-6 rounded-2xl shadow-sm border">
-                <h2 className="text-lg font-bold text-gray-900 mb-3">सभी लाइव कपड़े ({products.length})</h2>
-                <div className="space-y-2 max-h-64 overflow-y-auto">
-                  {products.map((p) => (
-                    <div key={p.id} className="flex items-center gap-3 border p-2.5 rounded-xl text-sm">
-                      <img src={p.image_url} alt={p.name} className="w-12 h-12 object-cover rounded" />
-                      <div>
-                        <p className="font-bold text-gray-900">{p.name}</p>
-                        <p className="text-xs text-gray-500">
-                          ₹{p.price} • दुकान: {p.vendors?.shop_name}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-100 text-slate-700 text-xs uppercase">
+                    <tr>
+                      <th className="p-3">Customer</th>
+                      <th className="p-3">Product & Vendor</th>
+                      <th className="p-3">Amount</th>
+                      <th className="p-3">Status</th>
+                      <th className="p-3">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {orders.map((order) => (
+                      <tr key={order.id} className="hover:bg-slate-50">
+                        <td className="p-3">
+                          <div className="font-bold text-slate-900">{order.customer_name}</div>
+                          <div className="text-xs text-slate-600">{order.customer_phone}</div>
+                          <div className="text-xs text-slate-500">
+                            {order.customer_address} ({order.pincode})
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          <div className="font-semibold">{order.products?.name || "Product"} (x{order.quantity})</div>
+                          <div className="text-xs text-amber-700 font-medium">
+                            Dukaan: {order.vendors?.shop_name || "N/A"}
+                          </div>
+                        </td>
+                        <td className="p-3 font-bold text-emerald-700">
+                          ₹{order.total_amount}
+                          <div className="text-[11px] text-slate-500 font-normal">{order.payment_method || "COD"}</div>
+                        </td>
+                        <td className="p-3">
+                          <select
+                            value={order.status || "Pending"}
+                            onChange={(e) => updateOrderStatus(order.id, e.target.value)}
+                            className="border border-slate-300 rounded px-2 py-1 text-xs font-semibold bg-white"
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="Confirmed">Confirmed</option>
+                            <option value="Shipped">Shipped</option>
+                            <option value="Delivered">Delivered</option>
+                            <option value="Cancelled">Cancelled</option>
+                          </select>
+                        </td>
+                        <td className="p-3">
+                          <button
+                            onClick={() => deleteRecord("orders", order.id)}
+                            className="text-xs text-red-600 hover:underline font-semibold cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            </div>
+            )}
           </div>
         )}
-      </div>
+
+        {/* VENDORS TAB */}
+        {activeTab === "vendors" && (
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="p-4 bg-[#0B192C] text-white font-bold text-sm">Registered Vendors (Dukaandar)</div>
+            {vendors.length === 0 ? (
+              <div className="p-8 text-center text-slate-500 text-sm">
+                Abhi koi vendor registered nahi hai. Vendor App se naya account banate hi yahan dikhega.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-100 text-slate-700 text-xs uppercase">
+                    <tr>
+                      <th className="p-3">Dukaan ka Naam</th>
+                      <th className="p-3">Maalik (Owner)</th>
+                      <th className="p-3">Mobile Number</th>
+                      <th className="p-3">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {vendors.map((v) => (
+                      <tr key={v.id} className="hover:bg-slate-50">
+                        <td className="p-3 font-bold text-[#0B192C]">{v.shop_name}</td>
+                        <td className="p-3">{v.owner_name}</td>
+                        <td className="p-3">{v.phone}</td>
+                        <td className="p-3">
+                          <button
+                            onClick={() => deleteRecord("vendors", v.id)}
+                            className="text-xs text-red-600 hover:underline font-semibold cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* PRODUCTS TAB */}
+        {activeTab === "products" && (
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="p-4 bg-[#0B192C] text-white font-bold text-sm">All Store Products</div>
+            {products.length === 0 ? (
+              <div className="p-8 text-center text-slate-500 text-sm">
+                Abhi store par koi kapda ya product upload nahi hua hai.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-100 text-slate-700 text-xs uppercase">
+                    <tr>
+                      <th className="p-3">Product</th>
+                      <th className="p-3">Vendor</th>
+                      <th className="p-3">Price / MRP</th>
+                      <th className="p-3">Stock</th>
+                      <th className="p-3">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {products.map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-50">
+                        <td className="p-3">
+                          <div className="font-bold text-slate-900">{p.name}</div>
+                          <div className="text-xs text-slate-500">
+                            {p.category} | Sizes: {p.sizes || "Free Size"}
+                          </div>
+                        </td>
+                        <td className="p-3 text-xs font-semibold text-amber-800">
+                          {p.vendors?.shop_name || "N/A"}
+                        </td>
+                        <td className="p-3">
+                          <span className="font-bold text-emerald-700">₹{p.price}</span>{" "}
+                          {p.mrp && <span className="text-xs line-through text-slate-400">₹{p.mrp}</span>}
+                        </td>
+                        <td className="p-3">
+                          <button
+                            onClick={() => toggleProductStock(p.id, p.in_stock)}
+                            className={`px-2.5 py-1 rounded-full text-xs font-bold cursor-pointer ${
+                              p.in_stock ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-700"
+                            }`}
+                          >
+                            {p.in_stock ? "In Stock" : "Out of Stock"}
+                          </button>
+                        </td>
+                        <td className="p-3">
+                          <button
+                            onClick={() => deleteRecord("products", p.id)}
+                            className="text-xs text-red-600 hover:underline font-semibold cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </main>
     </div>
   );
 }
