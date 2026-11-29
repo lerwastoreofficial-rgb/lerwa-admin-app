@@ -18,6 +18,14 @@ export default function AdminDashboard() {
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
+  // Add Vendor Form States
+  const [showAddVendor, setShowAddVendor] = useState(false);
+  const [shopName, setShopName] = useState("");
+  const [ownerName, setOwnerName] = useState("");
+  const [vendorPhone, setVendorPhone] = useState("");
+  const [vendorPassword, setVendorPassword] = useState("");
+  const [savingVendor, setSavingVendor] = useState(false);
+
   useEffect(() => {
     checkUserSession();
 
@@ -101,6 +109,41 @@ export default function AdminDashboard() {
     setLoading(false);
   }
 
+  async function handleCreateVendor(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingVendor(true);
+
+    const cleanPhone = vendorPhone.trim();
+    const alreadyExists = vendors.some((v) => v.phone === cleanPhone);
+    if (alreadyExists) {
+      alert("Is mobile number se pehle hi ek vendor bana hua hai!");
+      setSavingVendor(false);
+      return;
+    }
+
+    const { error } = await supabase.from("vendors").insert([
+      {
+        shop_name: shopName.trim(),
+        owner_name: ownerName.trim(),
+        phone: cleanPhone,
+        password: vendorPassword.trim(),
+      },
+    ]);
+
+    if (error) {
+      alert("Vendor add nahi ho saka: " + error.message);
+    } else {
+      alert("Naya Vendor safaltapoorvak create ho gaya!");
+      setShopName("");
+      setOwnerName("");
+      setVendorPhone("");
+      setVendorPassword("");
+      setShowAddVendor(false);
+      fetchAllData();
+    }
+    setSavingVendor(false);
+  }
+
   async function updateOrderStatus(orderId: string, newStatus: string) {
     const { error } = await supabase.from("orders").update({ status: newStatus }).eq("id", orderId);
     if (!error) fetchAllData();
@@ -154,9 +197,10 @@ export default function AdminDashboard() {
               <input
                 type="email"
                 required
+                autoComplete="off"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="lerwastore.official@gmail.com"
+                placeholder="Enter Admin Email"
                 className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B192C] focus:ring-2 focus:ring-[#D4AF37]/40"
               />
             </div>
@@ -168,7 +212,7 @@ export default function AdminDashboard() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Apna admin password dalein"
+                placeholder="Enter Password"
                 className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B192C] focus:ring-2 focus:ring-[#D4AF37]/40"
               />
             </div>
@@ -244,38 +288,125 @@ export default function AdminDashboard() {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex gap-2 border-b border-slate-300 pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-300 pb-2">
+          <div className="flex gap-2">
+            <button
+              onClick={() => setActiveTab("orders")}
+              className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition ${
+                activeTab === "orders"
+                  ? "bg-[#0B192C] text-[#D4AF37] border border-[#D4AF37]"
+                  : "bg-white text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              Orders ({orders.length})
+            </button>
+            <button
+              onClick={() => setActiveTab("vendors")}
+              className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition ${
+                activeTab === "vendors"
+                  ? "bg-[#0B192C] text-[#D4AF37] border border-[#D4AF37]"
+                  : "bg-white text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              Vendors ({vendors.length})
+            </button>
+            <button
+              onClick={() => setActiveTab("products")}
+              className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition ${
+                activeTab === "products"
+                  ? "bg-[#0B192C] text-[#D4AF37] border border-[#D4AF37]"
+                  : "bg-white text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              Products ({products.length})
+            </button>
+          </div>
+
           <button
-            onClick={() => setActiveTab("orders")}
-            className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition ${
-              activeTab === "orders"
-                ? "bg-[#0B192C] text-[#D4AF37] border border-[#D4AF37]"
-                : "bg-white text-slate-700 hover:bg-slate-200"
-            }`}
+            onClick={() => {
+              setActiveTab("vendors");
+              setShowAddVendor(!showAddVendor);
+            }}
+            className="px-4 py-2 rounded-lg bg-[#0B192C] hover:bg-[#13294B] text-[#D4AF37] border border-[#D4AF37] text-sm font-bold shadow cursor-pointer"
           >
-            Orders ({orders.length})
-          </button>
-          <button
-            onClick={() => setActiveTab("vendors")}
-            className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition ${
-              activeTab === "vendors"
-                ? "bg-[#0B192C] text-[#D4AF37] border border-[#D4AF37]"
-                : "bg-white text-slate-700 hover:bg-slate-200"
-            }`}
-          >
-            Vendors ({vendors.length})
-          </button>
-          <button
-            onClick={() => setActiveTab("products")}
-            className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition ${
-              activeTab === "products"
-                ? "bg-[#0B192C] text-[#D4AF37] border border-[#D4AF37]"
-                : "bg-white text-slate-700 hover:bg-slate-200"
-            }`}
-          >
-            Products ({products.length})
+            {showAddVendor ? "Close Form" : "+ Add Vendor"}
           </button>
         </div>
+
+        {/* ADD VENDOR FORM MODAL/CARD */}
+        {showAddVendor && (
+          <div className="bg-white rounded-xl shadow-md border-2 border-[#D4AF37] overflow-hidden">
+            <div className="bg-[#0B192C] px-4 py-3 text-[#D4AF37] font-bold text-sm">
+              Naya Vendor Create Karein (Sirf Admin ke liye)
+            </div>
+            <form onSubmit={handleCreateVendor} className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Shop ka Naam *</label>
+                <input
+                  type="text"
+                  required
+                  value={shopName}
+                  onChange={(e) => setShopName(e.target.value)}
+                  placeholder="Jaise: Lovely Fashion"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-[#0B192C]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Vendor ka Naam *</label>
+                <input
+                  type="text"
+                  required
+                  value={ownerName}
+                  onChange={(e) => setOwnerName(e.target.value)}
+                  placeholder="Jaise: Ajay Kumar"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-[#0B192C]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Vendor Mobile Number *</label>
+                <input
+                  type="tel"
+                  required
+                  value={vendorPhone}
+                  onChange={(e) => setVendorPhone(e.target.value)}
+                  placeholder="10 digit mobile number"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-[#0B192C]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Vendor Login Password *</label>
+                <input
+                  type="text"
+                  required
+                  value={vendorPassword}
+                  onChange={(e) => setVendorPassword(e.target.value)}
+                  placeholder="Vendor ke liye password banayein"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-[#0B192C]"
+                />
+              </div>
+
+              <div className="md:col-span-2 flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddVendor(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingVendor}
+                  className="px-6 py-2 rounded-lg bg-[#0B192C] text-[#D4AF37] border border-[#D4AF37] text-sm font-bold hover:bg-[#13294B] cursor-pointer disabled:opacity-60"
+                >
+                  {savingVendor ? "Saving..." : "Create Vendor"}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {/* ORDERS TAB */}
         {activeTab === "orders" && (
@@ -353,16 +484,17 @@ export default function AdminDashboard() {
             <div className="p-4 bg-[#0B192C] text-white font-bold text-sm">Registered Vendors (Dukaandar)</div>
             {vendors.length === 0 ? (
               <div className="p-8 text-center text-slate-500 text-sm">
-                Abhi koi vendor registered nahi hai. Vendor App se naya account banate hi yahan dikhega.
+                Abhi koi vendor registered nahi hai. Upar "+ Add Vendor" par click karke pehla vendor banayein.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-100 text-slate-700 text-xs uppercase">
                     <tr>
-                      <th className="p-3">Dukaan ka Naam</th>
-                      <th className="p-3">Maalik (Owner)</th>
+                      <th className="p-3">Shop ka Naam</th>
+                      <th className="p-3">Vendor ka Naam</th>
                       <th className="p-3">Mobile Number</th>
+                      <th className="p-3">Password</th>
                       <th className="p-3">Action</th>
                     </tr>
                   </thead>
@@ -371,7 +503,8 @@ export default function AdminDashboard() {
                       <tr key={v.id} className="hover:bg-slate-50">
                         <td className="p-3 font-bold text-[#0B192C]">{v.shop_name}</td>
                         <td className="p-3">{v.owner_name}</td>
-                        <td className="p-3">{v.phone}</td>
+                        <td className="p-3 font-medium">{v.phone}</td>
+                        <td className="p-3 text-xs font-mono bg-slate-100 rounded px-2 py-1">{v.password || "—"}</td>
                         <td className="p-3">
                           <button
                             onClick={() => deleteRecord("vendors", v.id)}
