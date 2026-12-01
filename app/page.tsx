@@ -12,10 +12,12 @@ export default function AdminDashboard() {
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<"orders" | "vendors" | "products">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "vendors" | "products" | "customers">("orders");
   const [vendors, setVendors] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [customerSearch, setCustomerSearch] = useState("");
   const [loading, setLoading] = useState(false);
 
   // Add Vendor Form States
@@ -93,20 +95,42 @@ export default function AdminDashboard() {
     setVendors([]);
     setProducts([]);
     setOrders([]);
+    setCustomers([]);
   }
 
   async function fetchAllData() {
     setLoading(true);
-    const [vRes, pRes, oRes] = await Promise.all([
+    const [vRes, pRes, oRes, cRes] = await Promise.all([
       supabase.from("vendors").select("*").order("id", { ascending: false }),
       supabase.from("products").select("*, vendors(shop_name)").order("created_at", { ascending: false }),
       supabase.from("orders").select("*, products(name, price), vendors(shop_name)").order("created_at", { ascending: false }),
+      supabase.from("customers").select("*").order("created_at", { ascending: false }),
     ]);
 
     if (vRes.data) setVendors(vRes.data);
     if (pRes.data) setProducts(pRes.data);
     if (oRes.data) setOrders(oRes.data);
+    if (cRes.data) setCustomers(cRes.data);
     setLoading(false);
+  }
+
+  async function handleResetCustomerPin(customer: any) {
+    const label = customer.name ? `${customer.name} (${customer.phone})` : customer.phone;
+    if (!confirm(`Kya aap pakka ${label} ka 4-digit PIN reset karna chahte hain? Reset hone ke baad customer agle login par apna naya PIN khud set kar sakega.`)) {
+      return;
+    }
+
+    const { error } = await supabase
+      .from("customers")
+      .update({ pin_hash: null })
+      .eq("id", customer.id);
+
+    if (error) {
+      alert("PIN reset nahi ho saka: " + error.message);
+    } else {
+      alert(`${label} ka PIN safaltapoorvak reset ho gaya! Ab customer apne mobile number se login karke naya PIN bana sakta hai.`);
+      fetchAllData();
+    }
   }
 
   async function handleCreateVendor(e: React.FormEvent) {
@@ -234,6 +258,16 @@ export default function AdminDashboard() {
     .filter((o) => o.status !== "Cancelled")
     .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
 
+  const filteredCustomers = customers.filter((c) => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(c.name || "").toLowerCase().includes(q) ||
+      String(c.phone || "").toLowerCase().includes(q) ||
+      String(c.city || "").toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
       {/* Top Navbar */}
@@ -268,7 +302,7 @@ export default function AdminDashboard() {
 
       <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
         {/* Summary Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-[#0B192C]">
             <p className="text-xs font-semibold text-slate-500 uppercase">Kul Vendors</p>
             <p className="text-2xl font-extrabold text-[#0B192C] mt-1">{vendors.length}</p>
@@ -277,11 +311,15 @@ export default function AdminDashboard() {
             <p className="text-xs font-semibold text-slate-500 uppercase">Kul Products</p>
             <p className="text-2xl font-extrabold text-[#0B192C] mt-1">{products.length}</p>
           </div>
+          <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-blue-600">
+            <p className="text-xs font-semibold text-slate-500 uppercase">Kul Customers</p>
+            <p className="text-2xl font-extrabold text-[#0B192C] mt-1">{customers.length}</p>
+          </div>
           <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-emerald-600">
             <p className="text-xs font-semibold text-slate-500 uppercase">Kul Orders</p>
             <p className="text-2xl font-extrabold text-[#0B192C] mt-1">{orders.length}</p>
           </div>
-          <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-amber-500">
+          <div className="bg-white p-4 rounded-xl shadow-sm border-l-4 border-amber-500 col-span-2 md:col-span-1">
             <p className="text-xs font-semibold text-slate-500 uppercase">Kul Bikri (Sales)</p>
             <p className="text-2xl font-extrabold text-emerald-700 mt-1">₹{totalRevenue.toLocaleString("en-IN")}</p>
           </div>
@@ -289,7 +327,7 @@ export default function AdminDashboard() {
 
         {/* Navigation Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-300 pb-2">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={() => setActiveTab("orders")}
               className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition ${
@@ -299,6 +337,16 @@ export default function AdminDashboard() {
               }`}
             >
               Orders ({orders.length})
+            </button>
+            <button
+              onClick={() => setActiveTab("customers")}
+              className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer transition ${
+                activeTab === "customers"
+                  ? "bg-[#0B192C] text-[#D4AF37] border border-[#D4AF37]"
+                  : "bg-white text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              Customers & PIN ({customers.length})
             </button>
             <button
               onClick={() => setActiveTab("vendors")}
@@ -467,6 +515,76 @@ export default function AdminDashboard() {
                             className="text-xs text-red-600 hover:underline font-semibold cursor-pointer"
                           >
                             Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* CUSTOMERS & PIN RESET TAB */}
+        {activeTab === "customers" && (
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="p-4 bg-[#0B192C] text-white flex flex-wrap items-center justify-between gap-3">
+              <span className="font-bold text-sm">Registered Customers & PIN Control</span>
+              <input
+                type="text"
+                value={customerSearch}
+                onChange={(e) => setCustomerSearch(e.target.value)}
+                placeholder="Naam ya Mobile se khojein..."
+                className="px-3 py-1.5 rounded-lg text-xs text-slate-900 bg-white w-60 focus:outline-none"
+              />
+            </div>
+            {filteredCustomers.length === 0 ? (
+              <div className="p-8 text-center text-slate-500 text-sm">
+                Koi customer nahi mila.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-100 text-slate-700 text-xs uppercase">
+                    <tr>
+                      <th className="p-3">Customer Name</th>
+                      <th className="p-3">Mobile Number</th>
+                      <th className="p-3">Address</th>
+                      <th className="p-3">PIN Status</th>
+                      <th className="p-3">PIN Control</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredCustomers.map((c) => (
+                      <tr key={c.id} className="hover:bg-slate-50">
+                        <td className="p-3 font-bold text-slate-900">{c.name || "—"}</td>
+                        <td className="p-3 font-semibold text-[#0B192C]">{c.phone}</td>
+                        <td className="p-3 text-xs text-slate-600">
+                          {[c.address, c.city, c.pincode].filter(Boolean).join(", ") || "—"}
+                        </td>
+                        <td className="p-3">
+                          {c.pin_hash ? (
+                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                              PIN Set (Active)
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                              Reset / Not Set
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3">
+                          <button
+                            onClick={() => handleResetCustomerPin(c)}
+                            disabled={!c.pin_hash}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                              c.pin_hash
+                                ? "bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
+                                : "bg-slate-200 text-slate-400 cursor-not-allowed"
+                            }`}
+                          >
+                            Reset PIN
                           </button>
                         </td>
                       </tr>
