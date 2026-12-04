@@ -22,13 +22,9 @@ export default function AdminDashboard() {
   const [vendorTab, setVendorTab] = useState<"active" | "blacklisted" | "removed">("active");
   const [customerTab, setCustomerTab] = useState<"active" | "blacklisted" | "removed">("active");
 
-  // Revenue date filter (max 3 months / 92 days)
-  const [revFromDate, setRevFromDate] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(1);
-    return d.toISOString().slice(0, 10);
-  });
-  const [revToDate, setRevToDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  // Revenue date filter initialized safely on client via useEffect
+  const [revFromDate, setRevFromDate] = useState<string>("");
+  const [revToDate, setRevToDate] = useState<string>("");
   const [revRangeWarning, setRevRangeWarning] = useState<string>("");
 
   // Add vendor modal
@@ -45,6 +41,12 @@ export default function AdminDashboard() {
   const [actionMsg, setActionMsg] = useState("");
 
   useEffect(() => {
+    const today = new Date();
+    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    setRevFromDate(`${firstDay.getFullYear()}-${pad(firstDay.getMonth() + 1)}-${pad(firstDay.getDate())}`);
+    setRevToDate(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`);
+
     supabase.auth.getSession().then(({ data }) => {
       setUser(data?.session?.user ?? null);
       setAuthLoading(false);
@@ -95,13 +97,12 @@ export default function AdminDashboard() {
             phone: item.vendor_phone || "",
             email: item.vendor_email || "",
             status: "active",
-            created_at: item.created_at || new Date().toISOString(),
+            created_at: item.created_at || "",
           });
         }
       });
       setVendors(dbVendors);
 
-      // Sync customers table + unique customers from orders if needed
       const dbCustomers = Array.isArray(cRes?.data) ? [...cRes.data] : [];
       setCustomers(dbCustomers);
     } catch (err) {
@@ -234,7 +235,7 @@ export default function AdminDashboard() {
         </head>
         <body>
           <h1>LERWA STORE — ${title}</h1>
-          <p>${subtitle} • Printed on ${new Date().toLocaleDateString("en-IN")}</p>
+          <p>${subtitle}</p>
           <div class="summary">
             <div class="card"><strong>Total Orders:</strong> ${list.length}</div>
             <div class="card"><strong>Gross Sales:</strong> &#8377;${totalAmt.toLocaleString("en-IN")}</div>
@@ -356,19 +357,15 @@ export default function AdminDashboard() {
       ? blacklistedCustomers
       : removedCustomers;
 
-  // Revenue calculations
-  const now = new Date();
-  const curMonth = now.getMonth();
-  const curYear = now.getFullYear();
+  // Revenue calculations (safe string-prefix matching)
+  const currentMonthPrefix = revToDate ? revToDate.slice(0, 7) : "";
 
   const allGross = orders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
   const allDelivered = deliveredOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
 
-  const monthOrders = orders.filter((o) => {
-    if (!o.created_at) return false;
-    const d = new Date(o.created_at);
-    return d.getMonth() === curMonth && d.getFullYear() === curYear;
-  });
+  const monthOrders = orders.filter(
+    (o) => currentMonthPrefix && String(o.created_at || "").startsWith(currentMonthPrefix)
+  );
   const monthGross = monthOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
   const monthDelivered = monthOrders
     .filter((o) => o.status === "Delivered")
@@ -590,7 +587,7 @@ export default function AdminDashboard() {
               <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div>
                   <span className="text-[10px] font-black uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">
-                    CURRENT MONTH
+                    CURRENT MONTH ({currentMonthPrefix})
                   </span>
                   <h2 className="text-base font-black text-slate-900 mt-1">This Month Sales</h2>
                 </div>
@@ -599,7 +596,7 @@ export default function AdminDashboard() {
                   onClick={() =>
                     printRevenueSection(
                       "This Month Sales Report",
-                      `Month: ${now.toLocaleString("en-IN", { month: "long", year: "numeric" })}`,
+                      `Month: ${currentMonthPrefix}`,
                       monthOrders
                     )
                   }
@@ -892,7 +889,7 @@ export default function AdminDashboard() {
                       </p>
                       {p.created_at && (
                         <p className="text-[11px] text-slate-400 mt-0.5">
-                          Added: {new Date(p.created_at).toLocaleDateString("en-IN")}
+                          Added: {String(p.created_at).slice(0, 10)}
                         </p>
                       )}
                     </div>

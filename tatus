@@ -1,0 +1,8 @@
+[33mcommit 02f281d848248df5c5a62cef3a78a5efee02f6b3[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m)[m
+Author: Ajay Lerwa <lerwastore.official@gmail.com>
+Date:   Fri Dec 4 07:36:36 2026 +0530
+
+    Fix rupee signs, sync registered vendor, and add 3-section printable revenue report
+
+ app/page.tsx | 1540 [32m++++++++++++++++++++++++++++++[m[31m----------------------------[m
+ 1 file changed, 785 insertions(+), 755 deletions(-)
