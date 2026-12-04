@@ -101,7 +101,7 @@ export default function AdminDashboard() {
           });
         }
       });
-      if (dbVendors.length === 0 && (pList.length > 0 || oList.length > 0)) { const first = pList[0] || oList[0] || {}; dbVendors.push({ id: first.vendor_id || "lerwa-fashion-1", shop_name: first.vendor_name || first.shop_name || "Lerwa Fashion", name: first.vendor_name || "Lerwa Fashion", phone: first.vendor_phone || "", email: first.vendor_email || "", status: "active", created_at: first.created_at || "" }); } setVendors(dbVendors);
+      if (dbVendors.length === 0 && (pList.length > 0 || oList.length > 0)) { const first = pList[0] || oList[0] || {}; dbVendors.push({ id: first.vendor_id || "lerwa-fashion-1", shop_name: first.vendor_name || first.shop_name || "Lerwa Fashion", name: first.vendor_name || "Lerwa Fashion", phone: first.vendor_phone || "", email: first.vendor_email || "", status: "active", created_at: first.created_at || "" }); } if (dbVendors.length === 0 && (pList.length > 0 || oList.length > 0)) { const first = pList[0] || oList[0] || {}; dbVendors.push({ id: first.vendor_id || "lerwa-fashion-1", shop_name: first.vendor_name || first.shop_name || "Lerwa Fashion", name: first.vendor_name || "Lerwa Fashion", phone: first.vendor_phone || "", email: first.vendor_email || "", status: "active", created_at: first.created_at || "" }); } setVendors(dbVendors);
 
       const dbCustomers = Array.isArray(cRes?.data) ? [...cRes.data] : [];
       setCustomers(dbCustomers);
