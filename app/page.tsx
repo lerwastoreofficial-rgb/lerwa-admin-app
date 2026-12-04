@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabase";
@@ -87,7 +87,7 @@ export default function AdminDashboard() {
       );
 
       [...(profRes?.data||[]), ...(usrRes?.data||[]), ...pList, ...oList].forEach((item: any) => {
-        const vName = String(item.vendor_name || item.shop_name || "").trim();
+        const vName = String(item.vendor_name || item.shop_name || item.seller_name || item.store_name || (pList.length > 0 ? "Lerwa Fashion" : "")).trim();
         if (vName && !knownNames.has(vName.toLowerCase())) {
           knownNames.add(vName.toLowerCase());
           dbVendors.push({
@@ -309,7 +309,7 @@ export default function AdminDashboard() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900"
-              placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
+              placeholder="••••••••"
             />
           </div>
           <button
@@ -433,13 +433,13 @@ export default function AdminDashboard() {
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
                 TOTAL VENDORS
               </span>
-              <span className="text-[10px] font-bold text-slate-500">Manage â†’</span>
+              <span className="text-[10px] font-bold text-slate-500">Manage →</span>
             </div>
             <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
               {activeVendors.length}
             </p>
             <p className="text-[11px] font-semibold text-slate-500 mt-1">
-              Blacklisted: {blacklistedVendors.length} â€¢ Removed: {removedVendors.length}
+              Blacklisted: {blacklistedVendors.length} • Removed: {removedVendors.length}
             </p>
           </button>
 
@@ -455,7 +455,7 @@ export default function AdminDashboard() {
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
                 TOTAL PRODUCTS
               </span>
-              <span className="text-[10px] font-bold text-amber-700">View â†’</span>
+              <span className="text-[10px] font-bold text-amber-700">View →</span>
             </div>
             <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
               {products.length}
@@ -475,13 +475,13 @@ export default function AdminDashboard() {
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
                 TOTAL CUSTOMERS
               </span>
-              <span className="text-[10px] font-bold text-blue-600">Manage â†’</span>
+              <span className="text-[10px] font-bold text-blue-600">Manage →</span>
             </div>
             <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
               {activeCustomers.length}
             </p>
             <p className="text-[11px] font-semibold text-slate-500 mt-1">
-              Blacklisted: {blacklistedCustomers.length} â€¢ Removed: {removedCustomers.length}
+              Blacklisted: {blacklistedCustomers.length} • Removed: {removedCustomers.length}
             </p>
           </button>
 
@@ -497,13 +497,13 @@ export default function AdminDashboard() {
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
                 TOTAL ORDERS
               </span>
-              <span className="text-[10px] font-bold text-emerald-700">Filter â†’</span>
+              <span className="text-[10px] font-bold text-emerald-700">Filter →</span>
             </div>
             <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
               {orders.length}
             </p>
             <p className="text-[11px] font-semibold text-slate-500 mt-1">
-              Pending: {pendingOrders.length} â€¢ Delivered: {deliveredOrders.length}
+              Pending: {pendingOrders.length} • Delivered: {deliveredOrders.length}
             </p>
           </button>
         </section>
@@ -529,7 +529,7 @@ export default function AdminDashboard() {
               </p>
             </div>
             <span className="px-3.5 py-2 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-extrabold shrink-0">
-              Open Revenue â†’
+              Open Revenue →
             </span>
           </button>
         </section>
@@ -570,13 +570,13 @@ export default function AdminDashboard() {
                 <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70">
                   <p className="text-[10px] font-bold text-emerald-800 uppercase">Gross Sales</p>
                   <p className="text-lg font-black text-emerald-700 mt-0.5">
-                    â‚¹{allGross.toLocaleString("en-IN")}
+                    ₹{allGross.toLocaleString("en-IN")}
                   </p>
                 </div>
                 <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200/70">
                   <p className="text-[10px] font-bold text-amber-800 uppercase">Delivered</p>
                   <p className="text-lg font-black text-amber-700 mt-0.5">
-                    â‚¹{allDelivered.toLocaleString("en-IN")}
+                    ₹{allDelivered.toLocaleString("en-IN")}
                   </p>
                 </div>
               </div>
@@ -613,13 +613,13 @@ export default function AdminDashboard() {
                 <div className="p-3 rounded-2xl bg-blue-50/70 border border-blue-200/70">
                   <p className="text-[10px] font-bold text-blue-800 uppercase">Gross Sales</p>
                   <p className="text-lg font-black text-blue-700 mt-0.5">
-                    â‚¹{monthGross.toLocaleString("en-IN")}
+                    ₹{monthGross.toLocaleString("en-IN")}
                   </p>
                 </div>
                 <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70">
                   <p className="text-[10px] font-bold text-emerald-800 uppercase">Delivered</p>
                   <p className="text-lg font-black text-emerald-700 mt-0.5">
-                    â‚¹{monthDelivered.toLocaleString("en-IN")}
+                    ₹{monthDelivered.toLocaleString("en-IN")}
                   </p>
                 </div>
               </div>
@@ -692,13 +692,13 @@ export default function AdminDashboard() {
                 <div className="p-3 rounded-2xl bg-purple-50/70 border border-purple-200/70">
                   <p className="text-[10px] font-bold text-purple-800 uppercase">Gross Sales</p>
                   <p className="text-lg font-black text-purple-700 mt-0.5">
-                    â‚¹{dateGross.toLocaleString("en-IN")}
+                    ₹{dateGross.toLocaleString("en-IN")}
                   </p>
                 </div>
                 <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70">
                   <p className="text-[10px] font-bold text-emerald-800 uppercase">Delivered</p>
                   <p className="text-lg font-black text-emerald-700 mt-0.5">
-                    â‚¹{dateDelivered.toLocaleString("en-IN")}
+                    ₹{dateDelivered.toLocaleString("en-IN")}
                   </p>
                 </div>
               </div>
@@ -744,13 +744,13 @@ export default function AdminDashboard() {
                         {o.product_name || "Order Item"}
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Vendor: {o.vendor_name || "Lerwa Fashion"} â€¢{" "}
+                        Vendor: {o.vendor_name || "Lerwa Fashion"} •{" "}
                         {(o.created_at || "").slice(0, 10)}
                       </p>
                     </div>
                     <div className="text-right shrink-0">
                       <p className="text-sm font-black text-emerald-700">
-                        â‚¹{Number(o.total_amount || 0).toLocaleString("en-IN")}
+                        ₹{Number(o.total_amount || 0).toLocaleString("en-IN")}
                       </p>
                       <span
                         className={`inline-block text-[10px] font-extrabold px-2 py-0.5 rounded-full mt-1 ${
@@ -842,11 +842,11 @@ export default function AdminDashboard() {
                         {v.shop_name || v.name || "Vendor"}
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        {v.phone || "No phone"} â€¢ {v.email || "Registered Store Vendor"}
+                        {v.phone || "No phone"} • {v.email || "Registered Store Vendor"}
                       </p>
                     </div>
                     <span className="text-xs font-extrabold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-xl">
-                      Manage â†’
+                      Manage →
                     </span>
                   </button>
                 ))
@@ -884,7 +884,7 @@ export default function AdminDashboard() {
                         {p.name || p.title || "Product"}
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Category: {p.category || "General"} â€¢ Vendor:{" "}
+                        Category: {p.category || "General"} • Vendor:{" "}
                         {p.vendor_name || "Lerwa Fashion"}
                       </p>
                       {p.created_at && (
@@ -896,11 +896,11 @@ export default function AdminDashboard() {
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-sm font-black text-emerald-700">
-                      â‚¹{Number(p.price || 0).toLocaleString("en-IN")}
+                      ₹{Number(p.price || 0).toLocaleString("en-IN")}
                     </p>
                     {p.mrp && (
                       <p className="text-[11px] text-slate-400 line-through">
-                        â‚¹{Number(p.mrp).toLocaleString("en-IN")}
+                        ₹{Number(p.mrp).toLocaleString("en-IN")}
                       </p>
                     )}
                   </div>
@@ -949,10 +949,10 @@ export default function AdminDashboard() {
                     <div>
                       <p className="text-sm font-black text-slate-900">{c.name || "Customer"}</p>
                       <p className="text-xs text-slate-500">
-                        {c.phone || ""} â€¢ {c.email || ""}
+                        {c.phone || ""} • {c.email || ""}
                       </p>
                     </div>
-                    <span className="text-xs font-extrabold text-blue-600">Manage â†’</span>
+                    <span className="text-xs font-extrabold text-blue-600">Manage →</span>
                   </button>
                 ))
               )}
@@ -1026,7 +1026,7 @@ export default function AdminDashboard() {
               {selectedVendor.shop_name || selectedVendor.name}
             </h3>
             <p className="text-xs text-slate-500">
-              {selectedVendor.phone || "No phone"} â€¢ {selectedVendor.email || "No email"}
+              {selectedVendor.phone || "No phone"} • {selectedVendor.email || "No email"}
             </p>
             {actionMsg && (
               <p className="text-xs font-bold text-emerald-700 bg-emerald-50 p-2.5 rounded-xl">
