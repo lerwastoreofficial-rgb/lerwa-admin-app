@@ -73,10 +73,10 @@ export default function LerwaAdminDashboard() {
     setLoadingData(true);
     try {
       const [vRes, cRes, pRes, oRes] = await Promise.all([
-        supabase.from("vendors").select("*").order("created_at", { ascending: false }),
-        supabase.from("customers").select("*").order("created_at", { ascending: false }),
-        supabase.from("products").select("*").order("created_at", { ascending: false }),
-        supabase.from("orders").select("*").order("created_at", { ascending: false }),
+        supabase.from("vendors").select("*"),
+        supabase.from("customers").select("*"),
+        supabase.from("products").select("*"),
+        supabase.from("orders").select("*"),
       ]);
 
       const pList = Array.isArray(pRes?.data) ? pRes.data : [];
@@ -84,19 +84,23 @@ export default function LerwaAdminDashboard() {
       const vList = Array.isArray(vRes?.data) ? [...vRes.data] : [];
       const cList = Array.isArray(cRes?.data) ? [...cRes.data] : [];
 
-      if (vList.length === 0 && (pList.length > 0 || oList.length > 0)) {
-        const sample = pList[0] || oList[0] || {};
-        vList.push({
-          id: sample.vendor_id || "lerwa-fashion-default",
-          shop_name: sample.vendor_name || sample.shop_name || "Lerwa Fashion",
-          name: sample.vendor_name || "Lerwa Fashion",
-          phone: sample.vendor_phone || "",
-          email: sample.vendor_email || "",
-          status: "active",
-          status_notice: "",
-          created_at: sample.created_at || "",
-        });
-      }
+      const seenIds = new Set(vList.map((v) => String(v.id)));
+
+      pList.forEach((prod) => {
+        const vId = String(prod.vendor_id || "").trim();
+        if (vId && !seenIds.has(vId)) {
+          seenIds.add(vId);
+          vList.push({
+            id: vId,
+            shop_name: prod.shop_name || prod.vendor_name || "Lerwa Fashion",
+            name: prod.vendor_name || "Lerwa Fashion",
+            phone: prod.vendor_phone || "",
+            email: prod.vendor_email || "",
+            status: "active",
+            status_notice: "",
+          });
+        }
+      });
 
       setVendors(vList);
       setCustomers(cList);
@@ -160,16 +164,6 @@ export default function LerwaAdminDashboard() {
         : nextStatus === "removed"
         ? VIOLATION_NOTICE_REMOVED
         : "";
-
-    if (String(vendor.id).startsWith("lerwa-fashion-default")) {
-      setVendors((prev) =>
-        prev.map((v) =>
-          v.id === vendor.id ? { ...v, status: nextStatus, status_notice: noticeText } : v
-        )
-      );
-      setManagedVendor(null);
-      return;
-    }
 
     const { error } = await supabase
       .from("vendors")
