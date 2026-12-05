@@ -37,6 +37,8 @@ export default function LerwaAdminDashboard() {
   const [newVendorPassword, setNewVendorPassword] = useState("");
   const [savingVendor, setSavingVendor] = useState(false);
   const [managedVendor, setManagedVendor] = useState<any>(null);
+  const [resetVendorPass, setResetVendorPass] = useState("");
+  const [resettingPass, setResettingPass] = useState(false);
 
   // Add Delivery Partner / Delivery Boy Form
   const [showAddDelivery, setShowAddDelivery] = useState(false);
@@ -229,6 +231,26 @@ export default function LerwaAdminDashboard() {
     const next = boy.status === "active" ? "blocked" : "active";
     await supabase.from("delivery_partners").update({ status: next }).eq("id", boy.id);
     fetchAllAdminData();
+  };
+
+  const handleResetVendorPassword = async () => {
+    if (!managedVendor || !resetVendorPass.trim()) {
+      alert("कृपया नया पासवर्ड लिखें।");
+      return;
+    }
+    setResettingPass(true);
+    const { error } = await supabase
+      .from("vendors")
+      .update({ password: resetVendorPass.trim() })
+      .eq("id", managedVendor.id);
+    setResettingPass(false);
+    if (!error) {
+      setResetVendorPass("");
+      alert("वेंडर का पासवर्ड सफलतापूर्वक रिसेट हो गया है!");
+      fetchAllAdminData();
+    } else {
+      alert("Password reset error: " + error.message);
+    }
   };
 
   const handleVendorStatusChange = async (
@@ -545,7 +567,7 @@ export default function LerwaAdminDashboard() {
                         </div>
                         <div className="text-xs text-slate-300">Owner: {v.name || "-"}</div>
                         <div className="text-xs text-slate-400">
-                          Mobile: {v.phone || "Not set"} {v.password ? `• Pass: ${v.password}` : ""}
+                          Mobile: {v.phone || "Not set"} • Password: ••••••••
                         </div>
                         <div className="text-[11px] text-emerald-400 font-bold">
                           Listed Products: {vendorProductsCount}
@@ -656,7 +678,7 @@ export default function LerwaAdminDashboard() {
                     <div className="space-y-1">
                       <div className="font-black text-white">{boy.name}</div>
                       <div className="text-xs text-slate-300">Login ID (Mobile): {boy.phone}</div>
-                      <div className="text-xs text-amber-300 font-mono">Password: {boy.password}</div>
+                      <div className="text-xs text-slate-400">Password: •••••••• (Hidden)</div>
                     </div>
                     <button
                       onClick={() => toggleDeliveryStatus(boy)}
@@ -809,6 +831,28 @@ export default function LerwaAdminDashboard() {
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-sm w-full space-y-3">
             <h3 className="font-black text-white">Manage: {managedVendor.shop_name}</h3>
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+              <label className="text-[11px] font-bold text-slate-300 block">
+                Reset Vendor Password (गोपनिय)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  value={resetVendorPass}
+                  onChange={(e) => setResetVendorPass(e.target.value)}
+                  placeholder="नया पासवर्ड दर्ज करें"
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleResetVendorPassword}
+                  disabled={resettingPass}
+                  className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black cursor-pointer"
+                >
+                  {resettingPass ? "..." : "Reset"}
+                </button>
+              </div>
+            </div>
             <div className="flex flex-col gap-2">
               <button
                 onClick={() => handleVendorStatusChange(managedVendor, "active")}
@@ -829,7 +873,7 @@ export default function LerwaAdminDashboard() {
                 Remove Vendor
               </button>
               <button
-                onClick={() => setManagedVendor(null)}
+                onClick={() => { setManagedVendor(null); setResetVendorPass(""); }}
                 className="py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
               >
                 Close
