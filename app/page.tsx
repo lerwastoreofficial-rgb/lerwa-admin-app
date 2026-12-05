@@ -21,6 +21,7 @@ export default function LerwaAdminDashboard() {
   const [products, setProducts] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [debugBanner, setDebugBanner] = useState("");
 
   const [activeModal, setActiveModal] = useState<
     "vendors" | "orders" | "customers" | "products" | null
@@ -71,6 +72,7 @@ export default function LerwaAdminDashboard() {
 
   const fetchAllAdminData = async () => {
     setLoadingData(true);
+    setDebugBanner("");
     try {
       const [vRes, cRes, pRes, oRes] = await Promise.all([
         supabase.from("vendors").select("*"),
@@ -84,30 +86,47 @@ export default function LerwaAdminDashboard() {
       const vList = Array.isArray(vRes?.data) ? [...vRes.data] : [];
       const cList = Array.isArray(cRes?.data) ? [...cRes.data] : [];
 
-      const seenIds = new Set(vList.map((v) => String(v.id)));
+      const errs: string[] = [];
+      if (vRes?.error) errs.push(`Vendors Error: ${vRes.error.message}`);
+      if (pRes?.error) errs.push(`Products Error: ${pRes.error.message}`);
 
-      pList.forEach((prod) => {
-        const vId = String(prod.vendor_id || "").trim();
+      const seenIds = new Set(vList.map((v) => String(v.id || v.shop_name || "")));
+
+      [...pList, ...oList].forEach((item) => {
+        const vId = String(
+          item.vendor_id || item.user_id || item.seller_id || item.shop_name || ""
+        ).trim();
         if (vId && !seenIds.has(vId)) {
           seenIds.add(vId);
           vList.push({
             id: vId,
-            shop_name: prod.shop_name || prod.vendor_name || "Lerwa Fashion",
-            name: prod.vendor_name || "Lerwa Fashion",
-            phone: prod.vendor_phone || "",
-            email: prod.vendor_email || "",
+            shop_name: item.shop_name || item.vendor_name || "Lerwa Fashion",
+            name: item.vendor_name || "Lerwa Fashion",
+            phone: item.vendor_phone || "",
+            email: item.vendor_email || "",
             status: "active",
             status_notice: "",
           });
         }
       });
 
+      if (vList.length === 0) {
+        const sampleKeys = pList[0] ? Object.keys(pList[0]).join(", ") : "none";
+        errs.push(
+          `DB Status -> vendors rows: ${vRes?.data?.length ?? 0}, products rows: ${pList.length}, product columns: [${sampleKeys}]`
+        );
+      }
+
+      if (errs.length > 0) {
+        setDebugBanner(errs.join(" | "));
+      }
+
       setVendors(vList);
       setCustomers(cList);
       setProducts(pList);
       setOrders(oList);
-    } catch (err) {
-      console.error("Admin load error:", err);
+    } catch (err: any) {
+      setDebugBanner("Fetch Crash: " + (err?.message || String(err)));
     } finally {
       setLoadingData(false);
     }
@@ -363,6 +382,12 @@ export default function LerwaAdminDashboard() {
       </header>
 
       <main className="max-w-3xl mx-auto p-4 space-y-4">
+        {debugBanner && (
+          <div className="bg-rose-50 border border-rose-300 text-rose-800 rounded-2xl p-3 text-xs font-bold break-words">
+            {debugBanner}
+          </div>
+        )}
+
         <button
           type="button"
           onClick={() => {
