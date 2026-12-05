@@ -1,9 +1,14 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabase";
 
-export default function AdminDashboard() {
+const VIOLATION_NOTICE_BLACKLIST =
+  "आपको नियमों और शर्तों के उल्लंघन के वजह से ब्लैकलिस्ट किया गया है।";
+const VIOLATION_NOTICE_REMOVED =
+  "आपको नियमों और शर्तों के उल्लंघन के वजह से रिमूव किया गया है।";
+
+export default function LerwaAdminDashboard() {
   const [user, setUser] = useState<any>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -17,17 +22,17 @@ export default function AdminDashboard() {
   const [orders, setOrders] = useState<any[]>([]);
   const [loadingData, setLoadingData] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<"orders" | "vendors" | "customers" | "products" | "revenue">("orders");
-  const [orderFilter, setOrderFilter] = useState<"all" | "Pending" | "Delivered">("all");
+  const [activeModal, setActiveModal] = useState<
+    "vendors" | "orders" | "customers" | "products" | null
+  >(null);
+
   const [vendorTab, setVendorTab] = useState<"active" | "blacklisted" | "removed">("active");
+  const [orderTab, setOrderTab] = useState<
+    "Recent" | "Packed" | "Dispatched" | "Delivered" | "Return" | "Exchange"
+  >("Recent");
   const [customerTab, setCustomerTab] = useState<"active" | "blacklisted" | "removed">("active");
+  const [productTab, setProductTab] = useState<"active" | "removed">("active");
 
-  // Revenue date filter initialized safely on client via useEffect
-  const [revFromDate, setRevFromDate] = useState<string>("");
-  const [revToDate, setRevToDate] = useState<string>("");
-  const [revRangeWarning, setRevRangeWarning] = useState<string>("");
-
-  // Add vendor modal
   const [showAddVendor, setShowAddVendor] = useState(false);
   const [newVendorShop, setNewVendorShop] = useState("");
   const [newVendorName, setNewVendorName] = useState("");
@@ -35,18 +40,19 @@ export default function AdminDashboard() {
   const [newVendorEmail, setNewVendorEmail] = useState("");
   const [savingVendor, setSavingVendor] = useState(false);
 
-  // Selected vendor / customer action modal
-  const [selectedVendor, setSelectedVendor] = useState<any>(null);
-  const [selectedCustomer, setSelectedCustomer] = useState<any>(null);
-  const [actionMsg, setActionMsg] = useState("");
+  const [managedVendor, setManagedVendor] = useState<any>(null);
+  const [managedCustomer, setManagedCustomer] = useState<any>(null);
+  const [selectedOrderDetail, setSelectedOrderDetail] = useState<any>(null);
+  const [actionFeedback, setActionFeedback] = useState("");
+
+  const [notifMessage, setNotifMessage] = useState("");
+  const [notifTarget, setNotifTarget] = useState<"all_customers" | "all_vendors" | "both">(
+    "all_customers"
+  );
+  const [sendingNotif, setSendingNotif] = useState(false);
+  const [notifStatus, setNotifStatus] = useState("");
 
   useEffect(() => {
-    const today = new Date();
-    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    setRevFromDate(`${firstDay.getFullYear()}-${pad(firstDay.getMonth() + 1)}-${pad(firstDay.getDate())}`);
-    setRevToDate(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`);
-
     supabase.auth.getSession().then(({ data }) => {
       setUser(data?.session?.user ?? null);
       setAuthLoading(false);
@@ -66,47 +72,38 @@ export default function AdminDashboard() {
   const fetchAllAdminData = async () => {
     setLoadingData(true);
     try {
-      const [vRes, cRes, pRes, oRes, profRes, usrRes] = await Promise.all([
+      const [vRes, cRes, pRes, oRes] = await Promise.all([
         supabase.from("vendors").select("*").order("created_at", { ascending: false }),
         supabase.from("customers").select("*").order("created_at", { ascending: false }),
         supabase.from("products").select("*").order("created_at", { ascending: false }),
-        supabase.from("orders").select("*").order("created_at", { ascending: false }), supabase.from("profiles").select("*"), supabase.from("users").select("*"),
+        supabase.from("orders").select("*").order("created_at", { ascending: false }),
       ]);
 
       const pList = Array.isArray(pRes?.data) ? pRes.data : [];
       const oList = Array.isArray(oRes?.data) ? oRes.data : [];
+      const vList = Array.isArray(vRes?.data) ? [...vRes.data] : [];
+      const cList = Array.isArray(cRes?.data) ? [...cRes.data] : [];
+
+      if (vList.length === 0 && (pList.length > 0 || oList.length > 0)) {
+        const sample = pList[0] || oList[0] || {};
+        vList.push({
+          id: sample.vendor_id || "lerwa-fashion-default",
+          shop_name: sample.vendor_name || sample.shop_name || "Lerwa Fashion",
+          name: sample.vendor_name || "Lerwa Fashion",
+          phone: sample.vendor_phone || "",
+          email: sample.vendor_email || "",
+          status: "active",
+          status_notice: "",
+          created_at: sample.created_at || "",
+        });
+      }
+
+      setVendors(vList);
+      setCustomers(cList);
       setProducts(pList);
       setOrders(oList);
-
-      // Sync vendors table + any registered vendor present in products/orders
-      const dbVendors = Array.isArray(vRes?.data) ? [...vRes.data] : [];
-      const knownNames = new Set(
-        dbVendors
-          .map((v: any) => String(v.shop_name || v.name || "").trim().toLowerCase())
-          .filter(Boolean)
-      );
-
-      [...(profRes?.data||[]), ...(usrRes?.data||[]), ...pList, ...oList].forEach((item: any) => {
-        const vName = String(item.vendor_name || item.shop_name || item.seller_name || item.store_name || (pList.length > 0 ? "Lerwa Fashion" : "")).trim();
-        if (vName && !knownNames.has(vName.toLowerCase())) {
-          knownNames.add(vName.toLowerCase());
-          dbVendors.push({
-            id: item.vendor_id || `reg-${vName}`,
-            shop_name: vName,
-            name: vName,
-            phone: item.vendor_phone || "",
-            email: item.vendor_email || "",
-            status: "active",
-            created_at: item.created_at || "",
-          });
-        }
-      });
-      if (dbVendors.length === 0 && (pList.length > 0 || oList.length > 0)) { const first = pList[0] || oList[0] || {}; dbVendors.push({ id: first.vendor_id || "lerwa-fashion-1", shop_name: first.vendor_name || first.shop_name || "Lerwa Fashion", name: first.vendor_name || "Lerwa Fashion", phone: first.vendor_phone || "", email: first.vendor_email || "", status: "active", created_at: first.created_at || "" }); } if (dbVendors.length === 0 && (pList.length > 0 || oList.length > 0)) { const first = pList[0] || oList[0] || {}; dbVendors.push({ id: first.vendor_id || "lerwa-fashion-1", shop_name: first.vendor_name || first.shop_name || "Lerwa Fashion", name: first.vendor_name || "Lerwa Fashion", phone: first.vendor_phone || "", email: first.vendor_email || "", status: "active", created_at: first.created_at || "" }); } setVendors(dbVendors);
-
-      const dbCustomers = Array.isArray(cRes?.data) ? [...cRes.data] : [];
-      setCustomers(dbCustomers);
     } catch (err) {
-      console.error("Admin fetch error:", err);
+      console.error("Admin load error:", err);
     } finally {
       setLoadingData(false);
     }
@@ -137,6 +134,7 @@ export default function AdminDashboard() {
         phone: newVendorPhone.trim(),
         email: newVendorEmail.trim(),
         status: "active",
+        status_notice: "",
       },
     ]);
     setSavingVendor(false);
@@ -152,115 +150,103 @@ export default function AdminDashboard() {
     }
   };
 
-  const updateVendorStatus = async (vendor: any, status: string) => {
-    if (String(vendor.id).startsWith("reg-")) {
-      setVendors((prev) => prev.map((v) => (v.id === vendor.id ? { ...v, status } : v)));
-      setSelectedVendor(null);
+  const handleVendorStatusChange = async (
+    vendor: any,
+    nextStatus: "active" | "blacklisted" | "removed"
+  ) => {
+    const noticeText =
+      nextStatus === "blacklisted"
+        ? VIOLATION_NOTICE_BLACKLIST
+        : nextStatus === "removed"
+        ? VIOLATION_NOTICE_REMOVED
+        : "";
+
+    if (String(vendor.id).startsWith("lerwa-fashion-default")) {
+      setVendors((prev) =>
+        prev.map((v) =>
+          v.id === vendor.id ? { ...v, status: nextStatus, status_notice: noticeText } : v
+        )
+      );
+      setManagedVendor(null);
       return;
     }
-    await supabase.from("vendors").update({ status }).eq("id", vendor.id);
-    setSelectedVendor(null);
-    fetchAllAdminData();
-  };
 
-  const updateCustomerStatus = async (customer: any, status: string) => {
-    await supabase.from("customers").update({ status }).eq("id", customer.id);
-    setSelectedCustomer(null);
+    const { error } = await supabase
+      .from("vendors")
+      .update({ status: nextStatus, status_notice: noticeText })
+      .eq("id", vendor.id);
+
+    if (error) {
+      await supabase.from("vendors").update({ status: nextStatus }).eq("id", vendor.id);
+    }
+    setManagedVendor(null);
     fetchAllAdminData();
   };
 
   const handleResetVendorPassword = async (vendorEmail?: string) => {
     if (!vendorEmail) {
-      setActionMsg("Is vendor ka email ID darj nahi hai.");
+      setActionFeedback("Is vendor ka email ID darj nahi hai.");
       return;
     }
     const { error } = await supabase.auth.resetPasswordForEmail(vendorEmail);
-    if (error) setActionMsg("Error: " + error.message);
-    else setActionMsg(`Password reset link ${vendorEmail} par bhej diya gaya hai!`);
+    if (error) setActionFeedback("Error: " + error.message);
+    else setActionFeedback(`Password reset link ${vendorEmail} par bhej diya gaya hai!`);
   };
 
-  const handleRevDateChange = (type: "from" | "to", val: string) => {
-    const nextFrom = type === "from" ? val : revFromDate;
-    const nextTo = type === "to" ? val : revToDate;
-    if (nextFrom && nextTo) {
-      const diffDays = Math.abs(
-        (new Date(nextTo).getTime() - new Date(nextFrom).getTime()) / (1000 * 60 * 60 * 24)
-      );
-      if (diffDays > 92) {
-        setRevRangeWarning("Ek baar mein adhiktam 3 mahine (92 din) tak ka hi record dekha ja sakta hai.");
-        return;
-      }
+  const handleCustomerStatusChange = async (
+    customer: any,
+    nextStatus: "active" | "blacklisted" | "removed"
+  ) => {
+    await supabase.from("customers").update({ status: nextStatus }).eq("id", customer.id);
+    setManagedCustomer(null);
+    fetchAllAdminData();
+  };
+
+  const handleRemoveProduct = async (product: any) => {
+    const ok = window.confirm(
+      `Kya aap "${product.name || product.title || "Product"}" ko store se remove karna chahte hain?`
+    );
+    if (!ok) return;
+
+    const { error } = await supabase
+      .from("products")
+      .update({ status: "removed" })
+      .eq("id", product.id);
+
+    if (error) {
+      await supabase.from("products").delete().eq("id", product.id);
     }
-    setRevRangeWarning("");
-    if (type === "from") setRevFromDate(val);
-    else setRevToDate(val);
+    fetchAllAdminData();
   };
 
-  const printRevenueSection = (title: string, subtitle: string, list: any[]) => {
-    const totalAmt = list.reduce((s, o) => s + Number(o.total_amount || 0), 0);
-    const delivAmt = list
-      .filter((o) => o.status === "Delivered")
-      .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const handleSendNotification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!notifMessage.trim()) return;
+    setSendingNotif(true);
+    setNotifStatus("");
 
-    const rows = list
-      .map(
-        (o, idx) => `
-        <tr>
-          <td>${idx + 1}</td>
-          <td>${o.product_name || "Order"}</td>
-          <td>${o.vendor_name || "Lerwa Fashion"}</td>
-          <td>${o.status || "Pending"}</td>
-          <td>${(o.created_at || "").slice(0, 10)}</td>
-          <td>&#8377;${Number(o.total_amount || 0).toLocaleString("en-IN")}</td>
-        </tr>`
-      )
-      .join("");
+    const { error } = await supabase.from("notifications").insert([
+      {
+        title: "Lerwa Store Official Update",
+        message: notifMessage.trim(),
+        target_audience: notifTarget,
+        created_by: user.email,
+      },
+    ]);
 
-    const printWin = window.open("", "_blank", "width=900,height=700");
-    if (!printWin) return;
-    printWin.document.write(`
-      <html>
-        <head>
-          <title>LERWA STORE - ${title}</title>
-          <style>
-            body { font-family: Arial, sans-serif; padding: 24px; color: #0f172a; }
-            h1 { margin: 0 0 4px; font-size: 20px; }
-            p { margin: 0 0 16px; color: #475569; font-size: 13px; }
-            .summary { display: flex; gap: 14px; margin-bottom: 18px; }
-            .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px; min-width: 150px; }
-            table { width: 100%; border-collapse: collapse; font-size: 12px; }
-            th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
-            th { background: #f1f5f9; }
-          </style>
-        </head>
-        <body>
-          <h1>LERWA STORE â€” ${title}</h1>
-          <p>${subtitle}</p>
-          <div class="summary">
-            <div class="card"><strong>Total Orders:</strong> ${list.length}</div>
-            <div class="card"><strong>Gross Sales:</strong> &#8377;${totalAmt.toLocaleString("en-IN")}</div>
-            <div class="card"><strong>Delivered Revenue:</strong> &#8377;${delivAmt.toLocaleString("en-IN")}</div>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Product</th>
-                <th>Vendor</th>
-                <th>Status</th>
-                <th>Date</th>
-                <th>Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rows || '<tr><td colspan="6">Is avadhi mein koi order nahi mila.</td></tr>'}
-            </tbody>
-          </table>
-          <script>window.onload = function() { window.print(); };</script>
-        </body>
-      </html>
-    `);
-    printWin.document.close();
+    setSendingNotif(false);
+    if (error) {
+      setNotifStatus("Alert: " + error.message);
+    } else {
+      setNotifMessage("");
+      setNotifStatus(
+        notifTarget === "all_vendors"
+          ? "Message sabhi Vendors ki notification bell par bhej diya gaya hai!"
+          : notifTarget === "all_customers"
+          ? "Message sabhi Customers ki notification bell par bhej diya gaya hai!"
+          : "Message sabhi Vendors aur Customers ko bhej diya gaya hai!"
+      );
+    }
   };
 
   if (authLoading) {
@@ -280,10 +266,10 @@ export default function AdminDashboard() {
         >
           <div>
             <span className="text-[10px] font-black uppercase tracking-widest bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full">
-              ADMIN PANEL
+              ADMIN CONTROL PANEL
             </span>
             <h1 className="text-xl font-black text-slate-900 mt-2">LERWA STORE</h1>
-            <p className="text-xs text-slate-500">Admin account se login karein</p>
+            <p className="text-xs text-slate-500">Admin credentials se login karein</p>
           </div>
           {loginError && (
             <p className="text-xs font-bold text-rose-600 bg-rose-50 p-2.5 rounded-xl">
@@ -291,7 +277,7 @@ export default function AdminDashboard() {
             </p>
           )}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Email</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Admin Email</label>
             <input
               type="email"
               required
@@ -324,7 +310,6 @@ export default function AdminDashboard() {
     );
   }
 
-  // Computed metrics
   const activeVendors = vendors.filter((v) => !v.status || v.status === "active");
   const blacklistedVendors = vendors.filter((v) => v.status === "blacklisted");
   const removedVendors = vendors.filter((v) => v.status === "removed");
@@ -333,61 +318,26 @@ export default function AdminDashboard() {
   const blacklistedCustomers = customers.filter((c) => c.status === "blacklisted");
   const removedCustomers = customers.filter((c) => c.status === "removed");
 
-  const pendingOrders = orders.filter((o) => !o.status || o.status === "Pending");
-  const deliveredOrders = orders.filter((o) => o.status === "Delivered");
+  const activeProducts = products.filter((p) => !p.status || p.status === "active");
+  const removedProducts = products.filter((p) => p.status === "removed");
 
-  const filteredOrders =
-    orderFilter === "all"
-      ? orders
-      : orderFilter === "Pending"
-      ? pendingOrders
-      : deliveredOrders;
-
-  const shownVendors =
-    vendorTab === "active"
-      ? activeVendors
-      : vendorTab === "blacklisted"
-      ? blacklistedVendors
-      : removedVendors;
-
-  const shownCustomers =
-    customerTab === "active"
-      ? activeCustomers
-      : customerTab === "blacklisted"
-      ? blacklistedCustomers
-      : removedCustomers;
-
-  // Revenue calculations (safe string-prefix matching)
-  const currentMonthPrefix = revToDate ? revToDate.slice(0, 7) : "";
-
-  const allGross = orders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
-  const allDelivered = deliveredOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
-
-  const monthOrders = orders.filter(
-    (o) => currentMonthPrefix && String(o.created_at || "").startsWith(currentMonthPrefix)
-  );
-  const monthGross = monthOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
-  const monthDelivered = monthOrders
-    .filter((o) => o.status === "Delivered")
-    .reduce((s, o) => s + Number(o.total_amount || 0), 0);
-
-  const dateFilteredOrders = orders.filter((o) => {
-    if (!o.created_at) return false;
-    const day = String(o.created_at).slice(0, 10);
-    if (revFromDate && day < revFromDate) return false;
-    if (revToDate && day > revToDate) return false;
-    return true;
-  });
-  const dateGross = dateFilteredOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
-  const dateDelivered = dateFilteredOrders
-    .filter((o) => o.status === "Delivered")
-    .reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const getOrdersByStage = (stage: typeof orderTab) => {
+    return orders.filter((o) => {
+      const st = String(o.status || "Pending").toLowerCase();
+      if (stage === "Recent") return st === "pending" || st === "recent" || st === "new" || !o.status;
+      if (stage === "Packed") return st === "packed";
+      if (stage === "Dispatched") return st === "dispatched" || st === "shipped";
+      if (stage === "Delivered") return st === "delivered";
+      if (stage === "Return") return st === "return" || st === "returned";
+      if (stage === "Exchange") return st === "exchange" || st === "exchanged";
+      return false;
+    });
+  };
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 pb-12">
-      {/* TOP ADMIN HEADER */}
       <header className="bg-slate-950 text-white px-4 py-3.5 sticky top-0 z-30 shadow-md">
-        <div className="max-w-4xl mx-auto flex items-center justify-between gap-2">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-base sm:text-lg font-black tracking-wide">
@@ -405,7 +355,7 @@ export default function AdminDashboard() {
               onClick={fetchAllAdminData}
               className="px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-xs font-bold border border-slate-700 cursor-pointer"
             >
-              {loadingData ? "Refreshing..." : "Refresh Data"}
+              {loadingData ? "Refreshing..." : "Refresh"}
             </button>
             <button
               type="button"
@@ -418,557 +368,714 @@ export default function AdminDashboard() {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto p-4">
-        {/* TOP 4 SUMMARY CARDS */}
-        <section className="grid grid-cols-2 gap-3 mb-4">
-          {/* TOTAL VENDORS */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("vendors")}
-            className={`bg-white rounded-3xl p-4 shadow-sm border text-left cursor-pointer transition border-l-4 border-l-slate-800 ${
-              activeTab === "vendors" ? "ring-2 ring-slate-900" : "border-slate-200"
-            }`}
-          >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                TOTAL VENDORS
-              </span>
-              <span className="text-[10px] font-bold text-slate-500">Manage →</span>
-            </div>
-            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
+      <main className="max-w-3xl mx-auto p-4 space-y-4">
+        <button
+          type="button"
+          onClick={() => {
+            setVendorTab("active");
+            setActiveModal("vendors");
+          }}
+          className="w-full bg-slate-950 hover:bg-slate-900 text-white rounded-3xl p-5 shadow-md border border-slate-800 text-left flex items-center justify-between gap-3 cursor-pointer transition"
+        >
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">
+              VENDORS DIRECTORY
+            </span>
+            <h2 className="text-base font-extrabold text-slate-200 mt-0.5">
+              Total Active Vendors
+            </h2>
+            <p className="text-3xl sm:text-4xl font-black text-white mt-1">
               {activeVendors.length}
             </p>
-            <p className="text-[11px] font-semibold text-slate-500 mt-1">
+            <p className="text-[11px] text-slate-400 mt-1">
               Blacklisted: {blacklistedVendors.length} • Removed: {removedVendors.length}
             </p>
-          </button>
+          </div>
+          <span className="px-4 py-2.5 rounded-2xl bg-amber-400 text-slate-950 text-xs font-black shrink-0">
+            Open Vendors →
+          </span>
+        </button>
 
-          {/* TOTAL PRODUCTS */}
+        <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
-            onClick={() => setActiveTab("products")}
-            className={`bg-white rounded-3xl p-4 shadow-sm border text-left cursor-pointer transition border-l-4 border-l-amber-500 ${
-              activeTab === "products" ? "ring-2 ring-amber-500" : "border-slate-200"
-            }`}
+            onClick={() => {
+              setOrderTab("Recent");
+              setActiveModal("orders");
+            }}
+            className="bg-white hover:bg-emerald-50/40 rounded-3xl p-4 shadow-sm border border-slate-200 border-l-4 border-l-emerald-500 text-left cursor-pointer transition"
           >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                TOTAL PRODUCTS
-              </span>
-              <span className="text-[10px] font-bold text-amber-700">View →</span>
-            </div>
-            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
-              {products.length}
-            </p>
-            <p className="text-[11px] font-semibold text-slate-500 mt-1">Live catalog items</p>
-          </button>
-
-          {/* TOTAL CUSTOMERS */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("customers")}
-            className={`bg-white rounded-3xl p-4 shadow-sm border text-left cursor-pointer transition border-l-4 border-l-blue-500 ${
-              activeTab === "customers" ? "ring-2 ring-blue-600" : "border-slate-200"
-            }`}
-          >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                TOTAL CUSTOMERS
-              </span>
-              <span className="text-[10px] font-bold text-blue-600">Manage →</span>
-            </div>
-            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
-              {activeCustomers.length}
-            </p>
-            <p className="text-[11px] font-semibold text-slate-500 mt-1">
-              Blacklisted: {blacklistedCustomers.length} • Removed: {removedCustomers.length}
-            </p>
-          </button>
-
-          {/* TOTAL ORDERS */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("orders")}
-            className={`bg-white rounded-3xl p-4 shadow-sm border text-left cursor-pointer transition border-l-4 border-l-emerald-500 ${
-              activeTab === "orders" ? "ring-2 ring-emerald-600" : "border-slate-200"
-            }`}
-          >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                TOTAL ORDERS
-              </span>
-              <span className="text-[10px] font-bold text-emerald-700">Filter →</span>
-            </div>
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+              TOTAL SOLD ORDERS
+            </span>
             <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
               {orders.length}
             </p>
-            <p className="text-[11px] font-semibold text-slate-500 mt-1">
-              Pending: {pendingOrders.length} • Delivered: {deliveredOrders.length}
+            <p className="text-[11px] font-semibold text-emerald-700 mt-1">
+              Recent, Packed, Return →
             </p>
           </button>
-        </section>
 
-        {/* SALES & REVENUE PRIVATE BUTTON CARD (AMOUNT HIDDEN ON MAIN DASHBOARD) */}
-        <section className="mb-5">
           <button
             type="button"
-            onClick={() => setActiveTab("revenue")}
-            className={`w-full bg-white hover:bg-emerald-50/50 transition rounded-3xl p-4 sm:p-5 shadow-sm border text-left flex items-center justify-between gap-3 cursor-pointer border-l-4 border-l-emerald-500 ${
-              activeTab === "revenue" ? "ring-2 ring-emerald-600" : "border-slate-200"
-            }`}
+            onClick={() => {
+              setCustomerTab("active");
+              setActiveModal("customers");
+            }}
+            className="bg-white hover:bg-blue-50/40 rounded-3xl p-4 shadow-sm border border-slate-200 border-l-4 border-l-blue-500 text-left cursor-pointer transition"
           >
-            <div>
-              <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
-                SALES &amp; REVENUE
-              </p>
-              <p className="text-base sm:text-lg font-black text-slate-900 mt-0.5">
-                Sales &amp; Revenue Report
-              </p>
-              <p className="text-xs font-semibold text-slate-500 mt-0.5">
-                All-Time, This Month &amp; 3-Month Date Filter with Print
-              </p>
-            </div>
-            <span className="px-3.5 py-2 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-extrabold shrink-0">
-              Open Revenue →
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+              TOTAL CUSTOMERS
             </span>
+            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
+              {activeCustomers.length}
+            </p>
+            <p className="text-[11px] font-semibold text-blue-700 mt-1">
+              Active &amp; Visited →
+            </p>
           </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setProductTab("active");
+              setActiveModal("products");
+            }}
+            className="bg-white hover:bg-amber-50/40 rounded-3xl p-4 shadow-sm border border-slate-200 border-l-4 border-l-amber-500 text-left cursor-pointer transition"
+          >
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+              TOTAL LIVE PRODUCTS
+            </span>
+            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
+              {activeProducts.length}
+            </p>
+            <p className="text-[11px] font-semibold text-amber-700 mt-1">
+              Manage Catalog →
+            </p>
+          </button>
+
+          <div
+            aria-disabled="true"
+            className="bg-slate-200/70 rounded-3xl p-4 border border-slate-300 border-l-4 border-l-slate-400 text-left select-none opacity-80 cursor-not-allowed"
+          >
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+              REVENUE &amp; SALES
+            </span>
+            <p className="text-base font-black text-slate-600 mt-2">Coming Soon</p>
+            <p className="text-[11px] font-semibold text-slate-500 mt-1">
+              Module abhi locked hai
+            </p>
+          </div>
+        </div>
+
+        <section className="bg-white rounded-3xl p-5 shadow-sm border border-slate-200 space-y-3">
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-wider text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-full">
+              NOTIFICATION BELL BROADCAST
+            </span>
+            <h2 className="text-base font-black text-slate-900 mt-1">
+              Send Offer, Update or Terms Notice
+            </h2>
+            <p className="text-xs text-slate-500">
+              Ek hi baar mein sabhi Customers ya Vendors ki notification bell par message bhejein
+            </p>
+          </div>
+
+          <form onSubmit={handleSendNotification} className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              {[
+                { id: "all_customers", label: "All Customers" },
+                { id: "all_vendors", label: "All Vendors" },
+                { id: "both", label: "Both (Customers + Vendors)" },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setNotifTarget(opt.id as any)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold border cursor-pointer ${
+                    notifTarget === opt.id
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-slate-50 text-slate-700 border-slate-300"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              rows={3}
+              required
+              value={notifMessage}
+              onChange={(e) => setNotifMessage(e.target.value)}
+              placeholder="Naya offer, app update ya niyam-sharton ka message yahan type karein..."
+              className="w-full p-3.5 rounded-2xl border border-slate-300 text-xs font-semibold text-slate-900 bg-slate-50 focus:bg-white outline-none"
+            />
+
+            {notifStatus && (
+              <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl">
+                {notifStatus}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={sendingNotif}
+              className="w-full py-3 rounded-2xl bg-purple-700 hover:bg-purple-600 text-white text-xs font-black tracking-wide cursor-pointer"
+            >
+              {sendingNotif ? "Sending Notification..." : "Send Notification to Bell"}
+            </button>
+          </form>
         </section>
+      </main>
 
-        {/* ============ 0. SALES & REVENUE 3-SECTION PRINTABLE VIEW ============ */}
-        {activeTab === "revenue" && (
-          <section className="space-y-4">
-            {/* 1. ALL-TIME SALES */}
-            <div className="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
-                    ALL OVER / ALL-TIME
-                  </span>
-                  <h2 className="text-base font-black text-slate-900 mt-1">
-                    Total Sales (All-Time)
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    printRevenueSection(
-                      "Total Sales (All-Time)",
-                      "Complete Store Sales Summary",
-                      orders
-                    )
-                  }
-                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer"
-                >
-                  ðŸ–¨ï¸ Print
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-2.5 mt-3">
-                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
-                  <p className="text-[10px] font-bold text-slate-500 uppercase">Orders</p>
-                  <p className="text-lg font-black text-slate-900 mt-0.5">{orders.length}</p>
-                </div>
-                <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70">
-                  <p className="text-[10px] font-bold text-emerald-800 uppercase">Gross Sales</p>
-                  <p className="text-lg font-black text-emerald-700 mt-0.5">
-                    ₹{allGross.toLocaleString("en-IN")}
-                  </p>
-                </div>
-                <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200/70">
-                  <p className="text-[10px] font-bold text-amber-800 uppercase">Delivered</p>
-                  <p className="text-lg font-black text-amber-700 mt-0.5">
-                    ₹{allDelivered.toLocaleString("en-IN")}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* 2. THIS MONTH SALES */}
-            <div className="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">
-                    CURRENT MONTH ({currentMonthPrefix})
-                  </span>
-                  <h2 className="text-base font-black text-slate-900 mt-1">This Month Sales</h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    printRevenueSection(
-                      "This Month Sales Report",
-                      `Month: ${currentMonthPrefix}`,
-                      monthOrders
-                    )
-                  }
-                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer"
-                >
-                  ðŸ–¨ï¸ Print
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-2.5 mt-3">
-                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
-                  <p className="text-[10px] font-bold text-slate-500 uppercase">Orders</p>
-                  <p className="text-lg font-black text-slate-900 mt-0.5">{monthOrders.length}</p>
-                </div>
-                <div className="p-3 rounded-2xl bg-blue-50/70 border border-blue-200/70">
-                  <p className="text-[10px] font-bold text-blue-800 uppercase">Gross Sales</p>
-                  <p className="text-lg font-black text-blue-700 mt-0.5">
-                    ₹{monthGross.toLocaleString("en-IN")}
-                  </p>
-                </div>
-                <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70">
-                  <p className="text-[10px] font-bold text-emerald-800 uppercase">Delivered</p>
-                  <p className="text-lg font-black text-emerald-700 mt-0.5">
-                    ₹{monthDelivered.toLocaleString("en-IN")}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* 3. DATE FILTER (MAX 3 MONTHS) */}
-            <div className="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-full">
-                    DATE FILTER (MAX 3 MONTHS)
-                  </span>
-                  <h2 className="text-base font-black text-slate-900 mt-1">
-                    Custom Date Range Sales
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    printRevenueSection(
-                      "Custom Date Sales Report",
-                      `From ${revFromDate} To ${revToDate}`,
-                      dateFilteredOrders
-                    )
-                  }
-                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer"
-                >
-                  ðŸ–¨ï¸ Print
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 mt-3">
-                <div>
-                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
-                    From Date
-                  </label>
-                  <input
-                    type="date"
-                    value={revFromDate}
-                    onChange={(e) => handleRevDateChange("from", e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 bg-slate-50"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
-                    To Date
-                  </label>
-                  <input
-                    type="date"
-                    value={revToDate}
-                    onChange={(e) => handleRevDateChange("to", e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 bg-slate-50"
-                  />
-                </div>
-              </div>
-
-              {revRangeWarning && (
-                <p className="text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 mt-2.5">
-                  {revRangeWarning}
-                </p>
-              )}
-
-              <div className="grid grid-cols-3 gap-2.5 mt-3">
-                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
-                  <p className="text-[10px] font-bold text-slate-500 uppercase">Orders</p>
-                  <p className="text-lg font-black text-slate-900 mt-0.5">
-                    {dateFilteredOrders.length}
-                  </p>
-                </div>
-                <div className="p-3 rounded-2xl bg-purple-50/70 border border-purple-200/70">
-                  <p className="text-[10px] font-bold text-purple-800 uppercase">Gross Sales</p>
-                  <p className="text-lg font-black text-purple-700 mt-0.5">
-                    ₹{dateGross.toLocaleString("en-IN")}
-                  </p>
-                </div>
-                <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70">
-                  <p className="text-[10px] font-bold text-emerald-800 uppercase">Delivered</p>
-                  <p className="text-lg font-black text-emerald-700 mt-0.5">
-                    ₹{dateDelivered.toLocaleString("en-IN")}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* ============ 1. ORDERS SECTION ============ */}
-        {activeTab === "orders" && (
-          <section className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="bg-slate-950 text-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {activeModal === "vendors" && (
+        <div className="fixed inset-0 bg-black/70 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="bg-slate-950 text-white p-4 flex items-center justify-between">
               <div>
-                <h2 className="text-base font-extrabold">Orders Management</h2>
-                <p className="text-xs text-slate-400">Date-wise tracking &amp; status filter</p>
+                <h3 className="text-base font-black">Vendors Directory</h3>
+                <p className="text-[11px] text-slate-400">
+                  Active, Blacklisted aur Removed vendors ka poora niyantran
+                </p>
               </div>
-              <div className="flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800 self-start">
-                {(["all", "Pending", "Delivered"] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setOrderFilter(tab)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
-                      orderFilter === tab
-                        ? "bg-amber-400 text-slate-950"
-                        : "text-slate-300 hover:text-white"
-                    }`}
-                  >
-                    {tab === "all" ? `All (${orders.length})` : tab}
-                  </button>
-                ))}
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-extrabold cursor-pointer"
+              >
+                Close ✕
+              </button>
+            </div>
+
+            <div className="p-4 border-b border-slate-200 space-y-3 bg-slate-50">
+              <button
+                type="button"
+                onClick={() => setShowAddVendor(true)}
+                className="w-full py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer"
+              >
+                + Add New Vendor
+              </button>
+
+              <div className="grid grid-cols-3 gap-1.5 bg-slate-200 p-1 rounded-2xl">
+                <button
+                  type="button"
+                  onClick={() => setVendorTab("active")}
+                  className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                    vendorTab === "active" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600"
+                  }`}
+                >
+                  Active ({activeVendors.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVendorTab("blacklisted")}
+                  className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                    vendorTab === "blacklisted"
+                      ? "bg-white text-amber-800 shadow-sm"
+                      : "text-slate-600"
+                  }`}
+                >
+                  Blacklisted ({blacklistedVendors.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVendorTab("removed")}
+                  className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                    vendorTab === "removed" ? "bg-white text-rose-700 shadow-sm" : "text-slate-600"
+                  }`}
+                >
+                  Removed ({removedVendors.length})
+                </button>
               </div>
             </div>
-            <div className="divide-y divide-slate-100">
-              {filteredOrders.length === 0 ? (
-                <p className="p-6 text-center text-xs font-bold text-slate-400">
-                  Koi order nahi mila.
+
+            <div className="p-4 overflow-y-auto divide-y divide-slate-100 space-y-2">
+              {(vendorTab === "active"
+                ? activeVendors
+                : vendorTab === "blacklisted"
+                ? blacklistedVendors
+                : removedVendors
+              ).length === 0 ? (
+                <p className="py-10 text-center text-xs font-bold text-slate-400">
+                  Is category mein koi vendor nahi hai.
                 </p>
               ) : (
-                filteredOrders.map((o) => (
-                  <div key={o.id} className="p-4 flex items-center justify-between gap-3">
+                (vendorTab === "active"
+                  ? activeVendors
+                  : vendorTab === "blacklisted"
+                  ? blacklistedVendors
+                  : removedVendors
+                ).map((v) => (
+                  <div
+                    key={v.id}
+                    className="py-3 flex items-center justify-between gap-3 first:pt-0"
+                  >
                     <div className="min-w-0">
-                      <p className="text-sm font-extrabold text-slate-900 truncate">
-                        {o.product_name || "Order Item"}
+                      <p className="text-sm font-black text-slate-900">
+                        {v.shop_name || v.name || "Vendor"}
                       </p>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Vendor: {o.vendor_name || "Lerwa Fashion"} •{" "}
-                        {(o.created_at || "").slice(0, 10)}
+                      <p className="text-xs text-slate-500">
+                        {v.phone || "No phone"} • {v.email || "Registered Store Vendor"}
                       </p>
+                      {v.status === "blacklisted" && (
+                        <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg mt-1.5">
+                          {v.status_notice || VIOLATION_NOTICE_BLACKLIST}
+                        </p>
+                      )}
+                      {v.status === "removed" && (
+                        <p className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg mt-1.5">
+                          {v.status_notice || VIOLATION_NOTICE_REMOVED}
+                        </p>
+                      )}
                     </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-sm font-black text-emerald-700">
-                        ₹{Number(o.total_amount || 0).toLocaleString("en-IN")}
-                      </p>
-                      <span
-                        className={`inline-block text-[10px] font-extrabold px-2 py-0.5 rounded-full mt-1 ${
-                          o.status === "Delivered"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-amber-50 text-amber-700"
-                        }`}
+
+                    {vendorTab !== "removed" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionFeedback("");
+                          setManagedVendor(v);
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold shrink-0 cursor-pointer"
                       >
-                        {o.status || "Pending"}
-                      </span>
-                    </div>
+                        Manage
+                      </button>
+                    )}
                   </div>
                 ))
               )}
             </div>
-          </section>
-        )}
+          </div>
+        </div>
+      )}
 
-        {/* ============ 2. VENDORS DIRECTORY & SECURITY ============ */}
-        {activeTab === "vendors" && (
-          <section className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="bg-slate-950 text-white p-4 space-y-3">
+      {activeModal === "orders" && (
+        <div className="fixed inset-0 bg-black/70 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="bg-slate-950 text-white p-4 flex items-center justify-between">
               <div>
-                <h2 className="text-base font-extrabold">Vendors Directory &amp; Security</h2>
-                <p className="text-xs text-slate-400">
-                  Kisi bhi vendor par click karke Password Reset, Blacklist ya Remove karein
+                <h3 className="text-base font-black">Total Sold Orders ({orders.length})</h3>
+                <p className="text-[11px] text-slate-400">
+                  Kisi bhi order par click karke poora address aur date details dekhein
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-full border border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setVendorTab("active")}
-                    className={`px-3 py-1 rounded-full text-xs font-extrabold cursor-pointer ${
-                      vendorTab === "active" ? "bg-amber-400 text-slate-950" : "text-slate-300"
-                    }`}
-                  >
-                    Active ({activeVendors.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVendorTab("blacklisted")}
-                    className={`px-3 py-1 rounded-full text-xs font-extrabold cursor-pointer ${
-                      vendorTab === "blacklisted"
-                        ? "bg-amber-400 text-slate-950"
-                        : "text-slate-300"
-                    }`}
-                  >
-                    Blacklisted ({blacklistedVendors.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVendorTab("removed")}
-                    className={`px-3 py-1 rounded-full text-xs font-extrabold cursor-pointer ${
-                      vendorTab === "removed" ? "bg-amber-400 text-slate-950" : "text-slate-300"
-                    }`}
-                  >
-                    Removed ({removedVendors.length})
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowAddVendor(true)}
-                  className="px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
-                >
-                  + Add Vendor
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-extrabold cursor-pointer"
+              >
+                Close ✕
+              </button>
             </div>
 
-            <div className="divide-y divide-slate-100">
-              {shownVendors.length === 0 ? (
-                <p className="p-8 text-center text-xs font-bold text-slate-400">
-                  Is category mein koi vendor nahi hai.
+            <div className="p-3 bg-slate-50 border-b border-slate-200 flex gap-1.5 overflow-x-auto">
+              {(
+                ["Recent", "Packed", "Dispatched", "Delivered", "Return", "Exchange"] as const
+              ).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setOrderTab(tab)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer ${
+                    orderTab === tab
+                      ? "bg-emerald-600 text-white"
+                      : "bg-white text-slate-700 border border-slate-200"
+                  }`}
+                >
+                  {tab} ({getOrdersByStage(tab).length})
+                </button>
+              ))}
+            </div>
+
+            <div className="p-4 overflow-y-auto divide-y divide-slate-100">
+              {getOrdersByStage(orderTab).length === 0 ? (
+                <p className="py-10 text-center text-xs font-bold text-slate-400">
+                  {orderTab} category mein abhi koi order nahi hai.
                 </p>
               ) : (
-                shownVendors.map((v) => (
+                getOrdersByStage(orderTab).map((o) => (
                   <button
-                    key={v.id}
+                    key={o.id}
                     type="button"
-                    onClick={() => {
-                      setActionMsg("");
-                      setSelectedVendor(v);
-                    }}
-                    className="w-full p-4 flex items-center justify-between gap-3 hover:bg-slate-50 text-left cursor-pointer"
+                    onClick={() => setSelectedOrderDetail(o)}
+                    className="w-full py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 text-left cursor-pointer"
                   >
-                    <div>
-                      <p className="text-sm font-black text-slate-900">
-                        {v.shop_name || v.name || "Vendor"}
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-black text-emerald-700">
+                        Order ID: #{String(o.id).slice(0, 8)}
+                      </p>
+                      <p className="text-sm font-black text-slate-900 truncate mt-0.5">
+                        {o.product_name || "Ordered Product"}
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        {v.phone || "No phone"} • {v.email || "Registered Store Vendor"}
+                        Customer: {o.customer_name || o.buyer_name || "Customer"} •{" "}
+                        {String(o.created_at || "").slice(0, 10)}
                       </p>
                     </div>
-                    <span className="text-xs font-extrabold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-xl">
-                      Manage →
+                    <span className="text-xs font-extrabold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl shrink-0">
+                      Details →
                     </span>
                   </button>
                 ))
               )}
             </div>
-          </section>
-        )}
+          </div>
+        </div>
+      )}
 
-        {/* ============ 3. ALL CATALOG PRODUCTS ============ */}
-        {activeTab === "products" && (
-          <section className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="bg-slate-950 text-white p-4">
-              <h2 className="text-base font-extrabold">
-                All Catalog Products ({products.length})
-              </h2>
-              <p className="text-xs text-slate-400">Store par listed sabhi kapde</p>
+      {activeModal === "customers" && (
+        <div className="fixed inset-0 bg-black/70 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="bg-slate-950 text-white p-4 flex items-center justify-between">
+              <h3 className="text-base font-black">Customers Directory</h3>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-extrabold cursor-pointer"
+              >
+                Close ✕
+              </button>
             </div>
-            <div className="divide-y divide-slate-100">
-              {products.map((p) => (
-                <div key={p.id} className="p-4 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {p.image_url ? (
-                      <img
-                        src={p.image_url}
-                        alt={p.name || "Product"}
-                        className="w-12 h-14 object-cover rounded-xl border border-slate-200 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-12 h-14 rounded-xl bg-slate-100 flex items-center justify-center text-xs font-bold text-slate-400 shrink-0">
-                        IMG
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-sm font-extrabold text-slate-900 truncate">
-                        {p.name || p.title || "Product"}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Category: {p.category || "General"} • Vendor:{" "}
-                        {p.vendor_name || "Lerwa Fashion"}
-                      </p>
-                      {p.created_at && (
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Added: {String(p.created_at).slice(0, 10)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-sm font-black text-emerald-700">
-                      ₹{Number(p.price || 0).toLocaleString("en-IN")}
-                    </p>
-                    {p.mrp && (
-                      <p className="text-[11px] text-slate-400 line-through">
-                        ₹{Number(p.mrp).toLocaleString("en-IN")}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
 
-        {/* ============ 4. CUSTOMERS MANAGEMENT ============ */}
-        {activeTab === "customers" && (
-          <section className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="bg-slate-950 text-white p-4 space-y-3">
-              <div>
-                <h2 className="text-base font-extrabold">Customers Directory</h2>
-                <p className="text-xs text-slate-400">Active, Blacklisted &amp; Removed customers</p>
-              </div>
-              <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-full border border-slate-800 w-fit">
-                {(["active", "blacklisted", "removed"] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setCustomerTab(tab)}
-                    className={`px-3 py-1 rounded-full text-xs font-extrabold capitalize cursor-pointer ${
-                      customerTab === tab ? "bg-amber-400 text-slate-950" : "text-slate-300"
-                    }`}
-                  >
-                    {tab}
-                  </button>
-                ))}
-              </div>
+            <div className="p-3 bg-slate-50 border-b border-slate-200 grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCustomerTab("active")}
+                className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  customerTab === "active"
+                    ? "bg-blue-600 text-white"
+                    : "bg-white text-slate-700 border border-slate-200"
+                }`}
+              >
+                Active ({activeCustomers.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCustomerTab("blacklisted")}
+                className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  customerTab === "blacklisted"
+                    ? "bg-amber-600 text-white"
+                    : "bg-white text-slate-700 border border-slate-200"
+                }`}
+              >
+                Blacklisted ({blacklistedCustomers.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCustomerTab("removed")}
+                className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  customerTab === "removed"
+                    ? "bg-rose-600 text-white"
+                    : "bg-white text-slate-700 border border-slate-200"
+                }`}
+              >
+                Removed ({removedCustomers.length})
+              </button>
             </div>
-            <div className="divide-y divide-slate-100">
-              {shownCustomers.length === 0 ? (
-                <p className="p-8 text-center text-xs font-bold text-slate-400">
+
+            <div className="p-4 overflow-y-auto divide-y divide-slate-100">
+              {(customerTab === "active"
+                ? activeCustomers
+                : customerTab === "blacklisted"
+                ? blacklistedCustomers
+                : removedCustomers
+              ).length === 0 ? (
+                <p className="py-10 text-center text-xs font-bold text-slate-400">
                   Is category mein koi customer nahi hai.
                 </p>
               ) : (
-                shownCustomers.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setSelectedCustomer(c)}
-                    className="w-full p-4 flex items-center justify-between gap-3 hover:bg-slate-50 text-left cursor-pointer"
-                  >
+                (customerTab === "active"
+                  ? activeCustomers
+                  : customerTab === "blacklisted"
+                  ? blacklistedCustomers
+                  : removedCustomers
+                ).map((c) => (
+                  <div key={c.id} className="py-3 flex items-center justify-between gap-3">
                     <div>
                       <p className="text-sm font-black text-slate-900">{c.name || "Customer"}</p>
                       <p className="text-xs text-slate-500">
-                        {c.phone || ""} • {c.email || ""}
+                        {c.phone || "No phone"} • {c.email || ""}
                       </p>
                     </div>
-                    <span className="text-xs font-extrabold text-blue-600">Manage →</span>
-                  </button>
+                    {customerTab !== "removed" && (
+                      <button
+                        type="button"
+                        onClick={() => setManagedCustomer(c)}
+                        className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        Manage
+                      </button>
+                    )}
+                  </div>
                 ))
               )}
             </div>
-          </section>
-        )}
-      </main>
+          </div>
+        </div>
+      )}
 
-      {/* ADD VENDOR MODAL */}
+      {activeModal === "products" && (
+        <div className="fixed inset-0 bg-black/70 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="bg-slate-950 text-white p-4 flex items-center justify-between">
+              <h3 className="text-base font-black">Catalog Quality Control</h3>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-extrabold cursor-pointer"
+              >
+                Close ✕
+              </button>
+            </div>
+
+            <div className="p-3 bg-slate-50 border-b border-slate-200 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setProductTab("active")}
+                className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  productTab === "active"
+                    ? "bg-amber-500 text-slate-950"
+                    : "bg-white text-slate-700 border border-slate-200"
+                }`}
+              >
+                Active Products ({activeProducts.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setProductTab("removed")}
+                className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  productTab === "removed"
+                    ? "bg-rose-600 text-white"
+                    : "bg-white text-slate-700 border border-slate-200"
+                }`}
+              >
+                Removed Products ({removedProducts.length})
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto divide-y divide-slate-100">
+              {(productTab === "active" ? activeProducts : removedProducts).length === 0 ? (
+                <p className="py-10 text-center text-xs font-bold text-slate-400">
+                  Is category mein koi product nahi hai.
+                </p>
+              ) : (
+                (productTab === "active" ? activeProducts : removedProducts).map((p) => (
+                  <div key={p.id} className="py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {p.image_url ? (
+                        <img
+                          src={p.image_url}
+                          alt={p.name || "Product"}
+                          className="w-12 h-14 object-cover rounded-xl border border-slate-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-14 rounded-xl bg-slate-100 flex items-center justify-center text-[10px] font-bold text-slate-400 shrink-0">
+                          IMG
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-black text-slate-900 truncate">
+                          {p.name || p.title || "Product"}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          Vendor: {p.vendor_name || "Lerwa Fashion"} • ₹
+                          {Number(p.price || 0).toLocaleString("en-IN")}
+                        </p>
+                      </div>
+                    </div>
+
+                    {productTab === "active" && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveProduct(p)}
+                        className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-extrabold shrink-0 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedOrderDetail && (
+        <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-5 w-full max-w-md space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h4 className="text-base font-black text-slate-900">
+                Order #{String(selectedOrderDetail.id).slice(0, 8)}
+              </h4>
+              <span className="text-xs font-black px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">
+                {selectedOrderDetail.status || "Recent"}
+              </span>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <p>
+                <strong className="text-slate-600">Product:</strong>{" "}
+                {selectedOrderDetail.product_name || "Item"}
+              </p>
+              <p>
+                <strong className="text-slate-600">Customer Name:</strong>{" "}
+                {selectedOrderDetail.customer_name || selectedOrderDetail.buyer_name || "N/A"}
+              </p>
+              <p>
+                <strong className="text-slate-600">Delivery Address:</strong>{" "}
+                {selectedOrderDetail.shipping_address ||
+                  selectedOrderDetail.address ||
+                  "Address recorded in order"}
+              </p>
+              <p>
+                <strong className="text-slate-600">Purchase Date:</strong>{" "}
+                {String(selectedOrderDetail.created_at || "").slice(0, 10) || "N/A"}
+              </p>
+              {selectedOrderDetail.returned_at && (
+                <p className="text-amber-800">
+                  <strong>Return Date:</strong> {String(selectedOrderDetail.returned_at).slice(0, 10)}
+                </p>
+              )}
+              {selectedOrderDetail.cancelled_at && (
+                <p className="text-rose-700">
+                  <strong>Cancel Date:</strong>{" "}
+                  {String(selectedOrderDetail.cancelled_at).slice(0, 10)}
+                </p>
+              )}
+              {(selectedOrderDetail.cancel_reason || selectedOrderDetail.return_reason) && (
+                <p className="bg-rose-50 border border-rose-200 p-2.5 rounded-xl text-rose-800 font-bold">
+                  Reason: {selectedOrderDetail.cancel_reason || selectedOrderDetail.return_reason}
+                </p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSelectedOrderDetail(null)}
+              className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold cursor-pointer"
+            >
+              Close Details
+            </button>
+          </div>
+        </div>
+      )}
+
+      {managedVendor && (
+        <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-5 w-full max-w-sm space-y-3 shadow-2xl">
+            <h4 className="text-base font-black text-slate-900">
+              {managedVendor.shop_name || managedVendor.name}
+            </h4>
+            <p className="text-xs text-slate-500">
+              {managedVendor.phone || "No phone"} • {managedVendor.email || "No email"}
+            </p>
+            {actionFeedback && (
+              <p className="text-xs font-bold text-emerald-700 bg-emerald-50 p-2.5 rounded-xl">
+                {actionFeedback}
+              </p>
+            )}
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => handleResetVendorPassword(managedVendor.email)}
+                className="w-full py-2.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold cursor-pointer"
+              >
+                Send Password Reset Link
+              </button>
+
+              {managedVendor.status === "blacklisted" && (
+                <button
+                  type="button"
+                  onClick={() => handleVendorStatusChange(managedVendor, "active")}
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  Re-Activate Vendor
+                </button>
+              )}
+
+              {(!managedVendor.status || managedVendor.status === "active") && (
+                <button
+                  type="button"
+                  onClick={() => handleVendorStatusChange(managedVendor, "blacklisted")}
+                  className="w-full py-2.5 rounded-xl bg-amber-100 text-amber-900 text-xs font-extrabold cursor-pointer"
+                >
+                  Blacklist Vendor (With Violation Notice)
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleVendorStatusChange(managedVendor, "removed")}
+                className="w-full py-2.5 rounded-xl bg-rose-100 text-rose-800 text-xs font-extrabold cursor-pointer"
+              >
+                Remove Vendor Permanently
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setManagedVendor(null)}
+                className="w-full py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {managedCustomer && (
+        <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-5 w-full max-w-sm space-y-2.5 shadow-2xl">
+            <h4 className="text-base font-black text-slate-900">
+              {managedCustomer.name || "Customer"}
+            </h4>
+            {managedCustomer.status === "blacklisted" && (
+              <button
+                type="button"
+                onClick={() => handleCustomerStatusChange(managedCustomer, "active")}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer"
+              >
+                Re-Activate Customer
+              </button>
+            )}
+            {(!managedCustomer.status || managedCustomer.status === "active") && (
+              <button
+                type="button"
+                onClick={() => handleCustomerStatusChange(managedCustomer, "blacklisted")}
+                className="w-full py-2.5 rounded-xl bg-amber-100 text-amber-900 text-xs font-extrabold cursor-pointer"
+              >
+                Blacklist Customer
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleCustomerStatusChange(managedCustomer, "removed")}
+              className="w-full py-2.5 rounded-xl bg-rose-100 text-rose-800 text-xs font-extrabold cursor-pointer"
+            >
+              Remove Customer
+            </button>
+            <button
+              type="button"
+              onClick={() => setManagedCustomer(null)}
+              className="w-full py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       {showAddVendor && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleAddVendor}
-            className="bg-white rounded-3xl p-5 w-full max-w-sm space-y-3 shadow-xl"
+            className="bg-white rounded-3xl p-5 w-full max-w-sm space-y-3 shadow-2xl"
           >
-            <h3 className="text-base font-black text-slate-900">+ Add New Vendor</h3>
+            <h4 className="text-base font-black text-slate-900">+ Add New Vendor</h4>
             <input
               type="text"
               required
@@ -1015,101 +1122,6 @@ export default function AdminDashboard() {
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* VENDOR SECURITY MODAL */}
-      {selectedVendor && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-5 w-full max-w-sm space-y-3 shadow-xl">
-            <h3 className="text-base font-black text-slate-900">
-              {selectedVendor.shop_name || selectedVendor.name}
-            </h3>
-            <p className="text-xs text-slate-500">
-              {selectedVendor.phone || "No phone"} • {selectedVendor.email || "No email"}
-            </p>
-            {actionMsg && (
-              <p className="text-xs font-bold text-emerald-700 bg-emerald-50 p-2.5 rounded-xl">
-                {actionMsg}
-              </p>
-            )}
-            <div className="space-y-2 pt-1">
-              <button
-                type="button"
-                onClick={() => handleResetVendorPassword(selectedVendor.email)}
-                className="w-full py-2.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold cursor-pointer"
-              >
-                Send Password Reset Link
-              </button>
-              <button
-                type="button"
-                onClick={() => updateVendorStatus(selectedVendor, "active")}
-                className="w-full py-2.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-extrabold cursor-pointer"
-              >
-                Mark Active
-              </button>
-              <button
-                type="button"
-                onClick={() => updateVendorStatus(selectedVendor, "blacklisted")}
-                className="w-full py-2.5 rounded-xl bg-amber-50 text-amber-800 text-xs font-extrabold cursor-pointer"
-              >
-                Blacklist Vendor
-              </button>
-              <button
-                type="button"
-                onClick={() => updateVendorStatus(selectedVendor, "removed")}
-                className="w-full py-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-extrabold cursor-pointer"
-              >
-                Remove Vendor
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedVendor(null)}
-                className="w-full py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* CUSTOMER MODAL */}
-      {selectedCustomer && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-5 w-full max-w-sm space-y-2.5 shadow-xl">
-            <h3 className="text-base font-black text-slate-900">
-              {selectedCustomer.name || "Customer"}
-            </h3>
-            <button
-              type="button"
-              onClick={() => updateCustomerStatus(selectedCustomer, "active")}
-              className="w-full py-2.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-extrabold cursor-pointer"
-            >
-              Mark Active
-            </button>
-            <button
-              type="button"
-              onClick={() => updateCustomerStatus(selectedCustomer, "blacklisted")}
-              className="w-full py-2.5 rounded-xl bg-amber-50 text-amber-800 text-xs font-extrabold cursor-pointer"
-            >
-              Blacklist Customer
-            </button>
-            <button
-              type="button"
-              onClick={() => updateCustomerStatus(selectedCustomer, "removed")}
-              className="w-full py-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-extrabold cursor-pointer"
-            >
-              Remove Customer
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedCustomer(null)}
-              className="w-full py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer"
-            >
-              Close
-            </button>
-          </div>
         </div>
       )}
     </div>
