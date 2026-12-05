@@ -90,25 +90,49 @@ export default function LerwaAdminDashboard() {
       if (vRes?.error) errs.push(`Vendors Error: ${vRes.error.message}`);
       if (pRes?.error) errs.push(`Products Error: ${pRes.error.message}`);
 
-      const seenIds = new Set(vList.map((v) => String(v.id || v.shop_name || "")));
+      vList.forEach((v) => {
+        if (!v.status || v.status === "approved") v.status = "active";
+        if (!v.shop_name) v.shop_name = v.name || "Lovely Fashion";
+      });
 
-      [...pList, ...oList].forEach((item) => {
-        const vId = String(
-          item.vendor_id || item.user_id || item.seller_id || item.shop_name || ""
+      const seenIds = new Set(
+        vList.flatMap((v) => [
+          String(v.id || "").trim(),
+          String(v.email || "").trim().toLowerCase(),
+          String(v.shop_name || "").trim().toLowerCase(),
+        ]).filter(Boolean)
+      );
+
+      for (const item of [...pList, ...oList]) {
+        const rawId = String(
+          item.vendor_id || item.user_id || item.seller_id || item.created_by || item.vendor_email || item.shop_name || ""
         ).trim();
-        if (vId && !seenIds.has(vId)) {
-          seenIds.add(vId);
-          vList.push({
-            id: vId,
-            shop_name: item.shop_name || item.vendor_name || "Lerwa Fashion",
-            name: item.vendor_name || "Lerwa Fashion",
-            phone: item.vendor_phone || "",
-            email: item.vendor_email || "",
+        const shopLabel = String(item.shop_name || item.vendor_name || "Lovely Fashion").trim();
+        const emailLabel = String(item.vendor_email || item.email || "").trim();
+        const checkKeys = [rawId, emailLabel.toLowerCase(), shopLabel.toLowerCase()].filter(Boolean);
+
+        if (checkKeys.length > 0 && !checkKeys.some((k) => seenIds.has(k))) {
+          checkKeys.forEach((k) => seenIds.add(k));
+          const derivedVendor = {
+            id: rawId || `vendor-${Date.now()}`,
+            shop_name: shopLabel,
+            name: String(item.vendor_name || shopLabel).trim(),
+            phone: String(item.vendor_phone || item.phone || "").trim(),
+            email: emailLabel,
             status: "active",
             status_notice: "",
-          });
+          };
+          vList.push(derivedVendor);
+          supabase.from("vendors").upsert([{
+            shop_name: derivedVendor.shop_name,
+            name: derivedVendor.name,
+            phone: derivedVendor.phone,
+            email: derivedVendor.email,
+            status: "active",
+            status_notice: "",
+          }]).then(() => {});
         }
-      });
+      }
 
       if (vList.length === 0) {
         const sampleKeys = pList[0] ? Object.keys(pList[0]).join(", ") : "none";
