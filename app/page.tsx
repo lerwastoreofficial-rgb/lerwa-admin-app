@@ -241,10 +241,23 @@ export default function LerwaAdminDashboard() {
         : nextStatus === "removed"
         ? VIOLATION_NOTICE_REMOVED
         : "";
-    await supabase
-      .from("vendors")
-      .update({ status: nextStatus, status_notice: notice })
-      .eq("id", vendor.id);
+    if (vendor.isAutoSynced) {
+      await supabase.from("vendors").insert([
+        {
+          shop_name: vendor.shop_name || "Lovely Fashion",
+          name: vendor.name || vendor.shop_name || "Lovely Fashion",
+          phone: vendor.phone || "",
+          email: vendor.email || "",
+          status: nextStatus,
+          status_notice: notice,
+        },
+      ]);
+    } else {
+      await supabase
+        .from("vendors")
+        .update({ status: nextStatus, status_notice: notice })
+        .eq("id", vendor.id);
+    }
     setManagedVendor(null);
     fetchAllAdminData();
   };
@@ -527,22 +540,23 @@ export default function LerwaAdminDashboard() {
                             </span>
                           )}
                         </div>
+                        <div className="text-[11px] text-amber-300 font-mono break-all">
+                          Vendor ID: {v.id || "N/A"}
+                        </div>
                         <div className="text-xs text-slate-300">Owner: {v.name || "-"}</div>
                         <div className="text-xs text-slate-400">
-                          Mobile: {v.phone || "Not set"} {v.password ? `• Pass: ${v.password}` : ""}
+                          Mobile: {v.phone || "Not set"} {v.email ? `• ${v.email}` : ""} {v.password ? `• Pass: ${v.password}` : ""}
                         </div>
                         <div className="text-[11px] text-emerald-400 font-bold">
                           Listed Products: {vendorProductsCount}
                         </div>
                       </div>
-                      {!v.isAutoSynced && (
-                        <button
-                          onClick={() => setManagedVendor(v)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer"
-                        >
-                          Manage
-                        </button>
-                      )}
+                      <button
+                        onClick={() => setManagedVendor(v)}
+                        className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black cursor-pointer flex-shrink-0"
+                      >
+                        Manage
+                      </button>
                     </div>
                   );
                 })}
