@@ -166,14 +166,14 @@ export default function LerwaAdminDashboard() {
     }
     setSavingVendor(true);
     const cleanPhone = newVendorPhone.trim().replace(/\D/g, "");
-    const generatedEmail = `${cleanPhone}@lerwastore.in`;
+    const generatedEmail = "";
 
     const { error } = await supabase.from("vendors").insert([
       {
         shop_name: newVendorShop.trim(),
         name: newVendorName.trim() || newVendorShop.trim(),
         phone: cleanPhone,
-        email: generatedEmail,
+        
         password: newVendorPassword.trim(),
         status: "active",
         status_notice: "",
@@ -545,7 +545,7 @@ export default function LerwaAdminDashboard() {
                         </div>
                         <div className="text-xs text-slate-300">Owner: {v.name || "-"}</div>
                         <div className="text-xs text-slate-400">
-                          Mobile: {v.phone || "Not set"} {v.email ? `• ${v.email}` : ""} {v.password ? `• Pass: ${v.password}` : ""}
+                          Mobile: {v.phone || "Not set"} {v.password ? `• Pass: ${v.password}` : ""}
                         </div>
                         <div className="text-[11px] text-emerald-400 font-bold">
                           Listed Products: {vendorProductsCount}
