@@ -8,6 +8,39 @@ const VIOLATION_NOTICE_BLACKLIST =
 const VIOLATION_NOTICE_REMOVED =
   "गंभीर नीतिगत उल्लंघन के वजह से रिमूव किया गया है।";
 
+function formatOrderDisplayCode(order: any): string {
+  const rawCode =
+    typeof order?.order_code === "string" ? order.order_code.trim() : "";
+  if (rawCode) return rawCode;
+  return `#LS-${String(order?.id || "").slice(0, 6).toUpperCase()}`;
+}
+
+function matchesAdminOrderQuery(order: any, query: string): boolean {
+  const q = String(query || "").trim().toLowerCase();
+  if (!q) return true;
+
+  const fullCode = String(order?.order_code || "").toLowerCase();
+  const fullCodeNoDash = fullCode.replace(/[^a-z0-9]/g, "");
+  const shortUuid = `ls-${String(order?.id || "").slice(0, 6).toLowerCase()}`;
+  const shortUuidNoDash = shortUuid.replace(/[^a-z0-9]/g, "");
+  const rawId = String(order?.id || "").toLowerCase();
+  const custName = String(order?.customer_name || "").toLowerCase();
+  const custPhone = String(order?.customer_phone || "").toLowerCase();
+  const prodName = String(order?.product_name || "").toLowerCase();
+  const qNoDash = q.replace(/[^a-z0-9]/g, "");
+
+  return (
+    fullCode.includes(q) ||
+    (qNoDash.length > 0 && fullCodeNoDash.includes(qNoDash)) ||
+    shortUuid.includes(q) ||
+    (qNoDash.length > 0 && shortUuidNoDash.includes(qNoDash)) ||
+    rawId.includes(q) ||
+    custName.includes(q) ||
+    custPhone.includes(q) ||
+    prodName.includes(q)
+  );
+}
+
 export default function LerwaAdminDashboard() {
   const [user, setUser] = useState<any>(null);
   const [email, setEmail] = useState("");
@@ -21,6 +54,7 @@ export default function LerwaAdminDashboard() {
   const [customers, setCustomers] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
+  const [orderSearchQuery, setOrderSearchQuery] = useState("");
   const [loadingData, setLoadingData] = useState(false);
   const [debugBanner, setDebugBanner] = useState("");
 
@@ -168,14 +202,12 @@ export default function LerwaAdminDashboard() {
     }
     setSavingVendor(true);
     const cleanPhone = newVendorPhone.trim().replace(/\D/g, "");
-    const generatedEmail = "";
 
     const { error } = await supabase.from("vendors").insert([
       {
         shop_name: newVendorShop.trim(),
         name: newVendorName.trim() || newVendorShop.trim(),
         phone: cleanPhone,
-        
         password: newVendorPassword.trim(),
         status: "active",
         status_notice: "",
@@ -375,6 +407,7 @@ export default function LerwaAdminDashboard() {
   }
 
   const filteredVendors = vendors.filter((v) => (v.status || "active") === vendorTab);
+  const filteredOrders = orders.filter((o) => matchesAdminOrderQuery(o, orderSearchQuery));
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 pb-16">
@@ -700,26 +733,73 @@ export default function LerwaAdminDashboard() {
         {/* SECTION 3: ORDERS */}
         {activeSection === "orders" && (
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-            <h2 className="text-base font-black text-sky-400">All Orders ({orders.length})</h2>
-            <div className="space-y-2 max-h-[500px] overflow-y-auto">
-              {orders.map((o) => (
-                <div
-                  key={o.id}
-                  className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-black text-sky-400">
+                All Orders ({filteredOrders.length} / {orders.length})
+              </h2>
+            </div>
+
+            {/* लास्ट 5 डिजिट या ग्राहक के नाम से तुरंत सर्च बॉक्स */}
+            <div className="relative">
+              <input
+                type="text"
+                value={orderSearchQuery}
+                onChange={(e) => setOrderSearchQuery(e.target.value)}
+                placeholder="🔍 लास्ट 5 डिजिट (जैसे 00003), पूरा Order ID, कस्टमर का नाम या मोबाइल नंबर डालें..."
+                className="w-full px-3.5 py-2.5 pr-9 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white font-semibold focus:outline-none focus:border-sky-400"
+              />
+              {orderSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setOrderSearchQuery("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs font-black cursor-pointer"
                 >
-                  <div>
-                    <div className="font-bold text-white">
-                      {o.product_name || "Order"} • ₹{o.total_amount || o.price || 0}
-                    </div>
-                    <div className="text-slate-400">
-                      Customer: {o.customer_name || "-"} ({o.customer_phone || "-"})
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full bg-sky-500/20 text-sky-300 font-bold">
-                    {o.status || "Pending"}
-                  </span>
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2 max-h-[500px] overflow-y-auto">
+              {filteredOrders.length === 0 ? (
+                <div className="p-6 text-center text-slate-400 text-xs rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                  <p>
+                    {orderSearchQuery.trim()
+                      ? `"${orderSearchQuery}" से मेल खाता कोई ऑर्डर नहीं मिला।`
+                      : "अभी कोई ऑर्डर उपलब्ध नहीं है।"}
+                  </p>
+                  {orderSearchQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setOrderSearchQuery("")}
+                      className="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 text-xs font-black cursor-pointer"
+                    >
+                      सर्च साफ़ करें
+                    </button>
+                  )}
                 </div>
-              ))}
+              ) : (
+                filteredOrders.map((o) => (
+                  <div
+                    key={o.id}
+                    className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="text-[11px] font-mono font-black text-amber-300">
+                        Order ID: {formatOrderDisplayCode(o)}
+                      </div>
+                      <div className="font-bold text-white">
+                        {o.product_name || "Order"} • ₹{o.total_amount || o.price || 0}
+                      </div>
+                      <div className="text-slate-400">
+                        Customer: {o.customer_name || "-"} ({o.customer_phone || "-"})
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-sky-500/20 text-sky-300 font-bold">
+                      {o.status || "Pending"}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </section>
         )}
