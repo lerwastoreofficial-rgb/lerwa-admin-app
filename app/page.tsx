@@ -74,6 +74,10 @@ export default function LerwaAdminDashboard() {
   const [resetVendorPass, setResetVendorPass] = useState("");
   const [resettingPass, setResettingPass] = useState(false);
 
+  // Customer Manage Popup State
+  const [managedCustomer, setManagedCustomer] = useState<any>(null);
+  const [customerActionLoading, setCustomerActionLoading] = useState(false);
+
   // Add Delivery Partner / Delivery Boy Form
   const [showAddDelivery, setShowAddDelivery] = useState(false);
   const [newDeliveryName, setNewDeliveryName] = useState("");
@@ -124,7 +128,6 @@ export default function LerwaAdminDashboard() {
       if (vRes?.error) errs.push(`Vendors: ${vRes.error.message}`);
       if (pRes?.error) errs.push(`Products: ${pRes.error.message}`);
 
-      // Normalize existing vendors
       vList.forEach((v) => {
         if (!v.status || v.status === "approved") v.status = "active";
         if (!v.shop_name) v.shop_name = v.name || "Lovely Fashion";
@@ -141,7 +144,6 @@ export default function LerwaAdminDashboard() {
           .filter(Boolean)
       );
 
-      // Auto-sync existing vendor(s) from products & orders (e.g., Lovely Fashion)
       for (const item of [...pList, ...oList]) {
         const rawId = String(
           item.vendor_id || item.user_id || item.seller_id || item.created_by || item.shop_name || ""
@@ -316,9 +318,43 @@ export default function LerwaAdminDashboard() {
     fetchAllAdminData();
   };
 
-  const handleCustomerStatusChange = async (customer: any, nextStatus: string) => {
-    await supabase.from("customers").update({ status: nextStatus }).eq("id", customer.id);
-    fetchAllAdminData();
+  const handleCustomerManageAction = async (
+    customer: any,
+    action: "reset_password" | "block" | "unblock"
+  ) => {
+    if (!customer) return;
+    setCustomerActionLoading(true);
+    try {
+      let payload: Record<string, any> = {};
+      let successMsg = "";
+
+      if (action === "reset_password") {
+        payload = { password_reset_allowed: true };
+        successMsg =
+          "पासवर्ड रीसेट ऑन हो गया है। अब कस्टमर मोबाइल नंबर डालते ही नया पासवर्ड बना पाएगा।";
+      } else if (action === "block") {
+        payload = { status: "blocked", password_reset_allowed: false };
+        successMsg = "कस्टमर ब्लॉक कर दिया गया है।";
+      } else {
+        payload = { status: "active" };
+        successMsg = "कस्टमर अनब्लॉक कर दिया गया है।";
+      }
+
+      const { error } = await supabase
+        .from("customers")
+        .update(payload)
+        .eq("id", customer.id);
+
+      if (error) throw error;
+
+      alert(successMsg);
+      setManagedCustomer(null);
+      await fetchAllAdminData();
+    } catch (err: any) {
+      alert("Customer action error: " + (err?.message || String(err)));
+    } finally {
+      setCustomerActionLoading(false);
+    }
   };
 
   const handleDeleteProduct = async (product: any) => {
@@ -491,7 +527,6 @@ export default function LerwaAdminDashboard() {
               </button>
             </div>
 
-            {/* Simple 4-Field Add Vendor Form */}
             {showAddVendor && (
               <form
                 onSubmit={handleAddVendor}
@@ -563,7 +598,6 @@ export default function LerwaAdminDashboard() {
               </form>
             )}
 
-            {/* Vendors List */}
             {filteredVendors.length === 0 ? (
               <div className="text-center py-8 text-slate-400 text-sm">
                 इस टैब में कोई वेंडर नहीं है।
@@ -739,7 +773,6 @@ export default function LerwaAdminDashboard() {
               </h2>
             </div>
 
-            {/* लास्ट 5 डिजिट या ग्राहक के नाम से तुरंत सर्च बॉक्स */}
             <div className="relative">
               <input
                 type="text"
@@ -840,22 +873,33 @@ export default function LerwaAdminDashboard() {
               {customers.map((c) => (
                 <div
                   key={c.id}
-                  className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs"
+                  className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs"
                 >
-                  <div>
-                    <div className="font-bold text-white">{c.name || "Customer"}</div>
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-white">{c.name || "Customer"}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          c.status === "blocked"
+                            ? "bg-red-500/20 text-red-300"
+                            : "bg-emerald-500/20 text-emerald-300"
+                        }`}
+                      >
+                        {c.status === "blocked" ? "Blocked" : "Active"}
+                      </span>
+                      {c.password_reset_allowed && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300">
+                          Reset Pending
+                        </span>
+                      )}
+                    </div>
                     <div className="text-slate-400">{c.phone || c.email || "-"}</div>
                   </div>
                   <button
-                    onClick={() =>
-                      handleCustomerStatusChange(
-                        c,
-                        c.status === "blocked" ? "active" : "blocked"
-                      )
-                    }
-                    className="px-3 py-1 rounded-lg bg-slate-800 font-bold cursor-pointer"
+                    onClick={() => setManagedCustomer(c)}
+                    className="px-3 py-1.5 rounded-lg bg-pink-500 hover:bg-pink-400 text-slate-950 font-black cursor-pointer flex-shrink-0"
                   >
-                    {c.status === "blocked" ? "Unblock" : "Block"}
+                    Manage
                   </button>
                 </div>
               ))}
@@ -906,6 +950,52 @@ export default function LerwaAdminDashboard() {
         </form>
       </main>
 
+      {/* Customer Manage Popup */}
+      {managedCustomer && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-sm w-full space-y-3">
+            <div>
+              <h3 className="font-black text-white">
+                Manage Customer: {managedCustomer.name || "Customer"}
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {managedCustomer.phone || managedCustomer.email || "-"}
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <button
+                disabled={customerActionLoading}
+                onClick={() => handleCustomerManageAction(managedCustomer, "reset_password")}
+                className="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black cursor-pointer disabled:opacity-50"
+              >
+                {customerActionLoading ? "Please wait..." : "Reset Password"}
+              </button>
+              <button
+                disabled={customerActionLoading}
+                onClick={() => handleCustomerManageAction(managedCustomer, "block")}
+                className="py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Block
+              </button>
+              <button
+                disabled={customerActionLoading}
+                onClick={() => handleCustomerManageAction(managedCustomer, "unblock")}
+                className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Unblock
+              </button>
+              <button
+                disabled={customerActionLoading}
+                onClick={() => setManagedCustomer(null)}
+                className="py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Vendor Status Modal */}
       {managedVendor && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
@@ -953,7 +1043,10 @@ export default function LerwaAdminDashboard() {
                 Remove Vendor
               </button>
               <button
-                onClick={() => { setManagedVendor(null); setResetVendorPass(""); }}
+                onClick={() => {
+                  setManagedVendor(null);
+                  setResetVendorPass("");
+                }}
                 className="py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
               >
                 Close
