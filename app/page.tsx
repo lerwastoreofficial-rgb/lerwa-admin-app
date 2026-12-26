@@ -78,12 +78,15 @@ export default function LerwaAdminDashboard() {
   const [managedCustomer, setManagedCustomer] = useState<any>(null);
   const [customerActionLoading, setCustomerActionLoading] = useState(false);
 
-  // Add Delivery Partner / Delivery Boy Form
+  // Add Delivery Partner / Delivery Boy Form & Manage Popup State
   const [showAddDelivery, setShowAddDelivery] = useState(false);
   const [newDeliveryName, setNewDeliveryName] = useState("");
   const [newDeliveryPhone, setNewDeliveryPhone] = useState("");
   const [newDeliveryPassword, setNewDeliveryPassword] = useState("");
   const [savingDelivery, setSavingDelivery] = useState(false);
+  const [managedDelivery, setManagedDelivery] = useState<any>(null);
+  const [resetDeliveryPass, setResetDeliveryPass] = useState("");
+  const [deliveryActionLoading, setDeliveryActionLoading] = useState(false);
 
   // Notifications
   const [notifTitle, setNotifTitle] = useState("");
@@ -261,10 +264,57 @@ export default function LerwaAdminDashboard() {
     }
   };
 
-  const toggleDeliveryStatus = async (boy: any) => {
-    const next = boy.status === "active" ? "blocked" : "active";
-    await supabase.from("delivery_partners").update({ status: next }).eq("id", boy.id);
-    fetchAllAdminData();
+  const handleDeliveryStatusChange = async (
+    boy: any,
+    nextStatus: "active" | "blocked"
+  ) => {
+    if (!boy) return;
+    setDeliveryActionLoading(true);
+    try {
+      const { error } = await supabase
+        .from("delivery_partners")
+        .update({ status: nextStatus })
+        .eq("id", boy.id);
+      if (error) throw error;
+      alert(
+        nextStatus === "blocked"
+          ? "डिलीवरी पार्टनर ब्लॉक कर दिया गया है।"
+          : "डिलीवरी पार्टनर अनब्लॉक कर दिया गया है।"
+      );
+      setManagedDelivery(null);
+      setResetDeliveryPass("");
+      await fetchAllAdminData();
+    } catch (err: any) {
+      alert("Delivery status error: " + (err?.message || String(err)));
+    } finally {
+      setDeliveryActionLoading(false);
+    }
+  };
+
+  const handleResetDeliveryPassword = async () => {
+    if (!managedDelivery || !resetDeliveryPass.trim()) {
+      alert("कृपया नया पासवर्ड लिखें।");
+      return;
+    }
+    if (resetDeliveryPass.trim().length < 4) {
+      alert("नया पासवर्ड कम से कम 4 अक्षरों का रखें।");
+      return;
+    }
+    setDeliveryActionLoading(true);
+    try {
+      const { error } = await supabase
+        .from("delivery_partners")
+        .update({ password: resetDeliveryPass.trim() })
+        .eq("id", managedDelivery.id);
+      if (error) throw error;
+      setResetDeliveryPass("");
+      alert("डिलीवरी पार्टनर का पासवर्ड सफलतापूर्वक रिसेट हो गया है!");
+      await fetchAllAdminData();
+    } catch (err: any) {
+      alert("Password reset error: " + (err?.message || String(err)));
+    } finally {
+      setDeliveryActionLoading(false);
+    }
   };
 
   const handleResetVendorPassword = async () => {
@@ -740,22 +790,32 @@ export default function LerwaAdminDashboard() {
                 {deliveryBoys.map((boy) => (
                   <div
                     key={boy.id}
-                    className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between"
+                    className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3"
                   >
                     <div className="space-y-1">
-                      <div className="font-black text-white">{boy.name}</div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-black text-white">{boy.name}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            boy.status === "blocked"
+                              ? "bg-red-500/20 text-red-300 border border-red-600/50"
+                              : "bg-emerald-500/20 text-emerald-300 border border-emerald-600/50"
+                          }`}
+                        >
+                          {boy.status === "blocked" ? "Blocked" : "Active"}
+                        </span>
+                      </div>
                       <div className="text-xs text-slate-300">Login ID (Mobile): {boy.phone}</div>
                       <div className="text-xs text-slate-400">Password: •••••••• (Hidden)</div>
                     </div>
                     <button
-                      onClick={() => toggleDeliveryStatus(boy)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer ${
-                        boy.status === "active"
-                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-600"
-                          : "bg-red-500/20 text-red-300 border border-red-600"
-                      }`}
+                      onClick={() => {
+                        setManagedDelivery(boy);
+                        setResetDeliveryPass("");
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer flex-shrink-0"
                     >
-                      {boy.status === "active" ? "Active" : "Blocked"}
+                      Manage
                     </button>
                   </div>
                 ))}
@@ -949,6 +1009,72 @@ export default function LerwaAdminDashboard() {
           </div>
         </form>
       </main>
+
+      {/* Delivery Partner Manage Popup */}
+      {managedDelivery && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-sm w-full space-y-3">
+            <div>
+              <h3 className="font-black text-white">
+                Manage Delivery Partner: {managedDelivery.name}
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Mobile (ID): {managedDelivery.phone || "-"}
+              </p>
+            </div>
+
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+              <label className="text-[11px] font-bold text-slate-300 block">
+                Reset Password (गोपनीय)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  value={resetDeliveryPass}
+                  onChange={(e) => setResetDeliveryPass(e.target.value)}
+                  placeholder="नया पासवर्ड दर्ज करें"
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleResetDeliveryPassword}
+                  disabled={deliveryActionLoading}
+                  className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black cursor-pointer disabled:opacity-50"
+                >
+                  {deliveryActionLoading ? "..." : "Reset"}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <button
+                disabled={deliveryActionLoading}
+                onClick={() => handleDeliveryStatusChange(managedDelivery, "blocked")}
+                className="py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Block
+              </button>
+              <button
+                disabled={deliveryActionLoading}
+                onClick={() => handleDeliveryStatusChange(managedDelivery, "active")}
+                className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Unblock
+              </button>
+              <button
+                disabled={deliveryActionLoading}
+                onClick={() => {
+                  setManagedDelivery(null);
+                  setResetDeliveryPass("");
+                }}
+                className="py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Customer Manage Popup */}
       {managedCustomer && (
